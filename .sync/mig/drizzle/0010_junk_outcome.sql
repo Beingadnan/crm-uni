@@ -1,1 +1,0 @@
-ALTER TYPE "public"."call_outcome" ADD VALUE 'junk' BEFORE 'spoke';

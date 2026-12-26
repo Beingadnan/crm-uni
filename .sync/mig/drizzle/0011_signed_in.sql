@@ -1,1 +1,0 @@
-ALTER TABLE "team_members" ADD COLUMN "signed_in_at" timestamp with time zone;
