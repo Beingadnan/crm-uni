@@ -167,7 +167,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               <TargetsEditor
                 month={month}
                 label={monthLabel(month)}
-                rows={progress.map((p) => ({ memberId: p.memberId, name: rows.find((x) => x.id === p.memberId)?.name ?? "", admissions: p.admissionsTarget, calls: p.callsTarget, dailyCalls: p.dailyCallsTarget }))}
+                rows={progress.map((p) => ({ memberId: p.memberId, name: rows.find((x) => x.id === p.memberId)?.name ?? "", admissions: p.admissionsTarget, calls: p.callsTarget, dailyCalls: p.dailyCallsTarget, dailyFollowUps: p.dailyFollowUpsTarget, applications: p.applicationsTarget }))}
               />
             ) : null}
           </SectionTitle>

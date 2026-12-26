@@ -116,6 +116,7 @@ export function EditLeadDialog({ lead, intakes, campuses = [], customFields = []
           ))}
           <Field label="Priority">
             <NativeSelect name="priority" defaultValue={lead.priority}>
+              <option value="urgent">Urgent</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>

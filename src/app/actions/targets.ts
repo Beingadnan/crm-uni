@@ -15,6 +15,8 @@ const rowsSchema = z
       admissions: z.number().int().min(0).max(999),
       calls: z.number().int().min(0).max(99_999),
       dailyCalls: z.number().int().min(0).max(999).default(0),
+      dailyFollowUps: z.number().int().min(0).max(999).default(0),
+      applications: z.number().int().min(0).max(999).default(0),
     }),
   )
   .max(300);
@@ -30,7 +32,7 @@ export async function saveTargetsAction(month: string, rows: unknown): Promise<A
     const owners = await visibleOwners(db, me);
     const allowed = v.data.filter((r) => owners === "all" || owners.includes(r.memberId));
     if (allowed.length !== v.data.length) throw new ActionError("You can only set targets for people you look after");
-    for (const r of allowed) await saveTarget(db, r.memberId, month, r.admissions, r.calls, new Date(), r.dailyCalls);
+    for (const r of allowed) await saveTarget(db, r.memberId, month, r.admissions, r.calls, new Date(), r.dailyCalls, r.dailyFollowUps, r.applications);
     await audit(db, me, "targets.save", "settings", null, { month, count: allowed.length });
     revalidatePath("/reports");
     revalidatePath("/today");

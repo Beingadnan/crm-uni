@@ -51,11 +51,11 @@ export function StageBadge({ status, className }: { status?: Pick<Status, "label
   );
 }
 
-export function PriorityBadge({ priority }: { priority: "high" | "medium" | "low" }) {
+export function PriorityBadge({ priority }: { priority: "urgent" | "high" | "medium" | "low" }) {
   if (priority === "medium") return null;
   return (
-    <Badge variant="outline" className={priority === "high" ? "border-brand/40 bg-brand/20 text-foreground" : "text-muted-foreground"}>
-      {priority === "high" ? "High priority" : "Low priority"}
+    <Badge variant="outline" className={priority === "urgent" ? "border-destructive/50 bg-destructive/15 text-foreground" : priority === "high" ? "border-brand/40 bg-brand/20 text-foreground" : "text-muted-foreground"}>
+      {priority === "urgent" ? "Urgent" : priority === "high" ? "High priority" : "Low priority"}
     </Badge>
   );
 }

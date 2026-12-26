@@ -68,7 +68,7 @@ export function LeadCard({
               {lead.name}
             </Link>
             {stage ? <StagePill stageKey={stage.key} label={stage.label} tone={stage.tone} /> : null}
-            {lead.priority === "high" ? <span className="rounded-md bg-brand-soft px-1.5 text-[11px] font-semibold">High</span> : null}
+            {lead.priority === "urgent" || lead.priority === "high" ? <span className={cn("rounded-md px-1.5 text-[11px] font-semibold", lead.priority === "urgent" ? "bg-destructive text-white" : "bg-brand-soft")}>{lead.priority === "urgent" ? "Urgent" : "High"}</span> : null}
             {lead.enquiryCount > 1 ? <span className="text-xs text-muted-foreground">Enquired {lead.enquiryCount}×</span> : null}
             {showsHeat(lead, stage) ? <HeatBadge score={lead.score} /> : null}
             {lead.tags.slice(0, 2).map((t) => (

@@ -75,7 +75,7 @@ export const outcomeEnum = pgEnum("call_outcome", [
   "spoke",
 ]);
 
-export const priorityEnum = pgEnum("priority", ["high", "medium", "low"]);
+export const priorityEnum = pgEnum("priority", ["urgent", "high", "medium", "low"]);
 
 export const notificationEnum = pgEnum("notification_type", [
   "assigned",
@@ -411,6 +411,8 @@ export const applications = pgTable(
     offerDeadline: date("offer_deadline", { mode: "string" }),
     /** What the student decided about the offer: reviewing, accepted, declined. */
     studentDecision: text("student_decision"),
+    /** Which deadline reminder went out last ("7", "3", "1", "0"), so each goes once. */
+    deadlineAlerted: text("deadline_alerted"),
     status: applicationStatusEnum("status").notNull().default("draft"),
     submittedAt: ts("submitted_at"),
     decidedAt: ts("decided_at"),
@@ -500,7 +502,7 @@ export type AutomationCondition = { field: "source" | "course" | "university" | 
 export type AutomationAction =
   | { type: "notify"; to: "owner" | "supervisors" | "finance" | "admins" | "admissions" | "member"; memberId?: string; message: string }
   | { type: "follow_up"; inHours: number; note?: string }
-  | { type: "set_priority"; priority: "high" | "medium" | "low" }
+  | { type: "set_priority"; priority: "urgent" | "high" | "medium" | "low" }
   | { type: "change_stage"; stageKey: string }
   | { type: "reassign"; memberId?: string }
   | { type: "add_note"; text: string }
@@ -569,6 +571,8 @@ export const tasks = pgTable(
     status: taskStatusEnum("status").notNull().default("open"),
     dueAt: ts("due_at").notNull(),
     remindedAt: ts("reminded_at"),
+    /** When an overdue task was flagged to the giver or team leader (once). */
+    escalatedAt: ts("escalated_at"),
     doneAt: ts("done_at"),
     doneBy: uuid("done_by").references(() => teamMembers.id),
     createdAt: ts("created_at").notNull().defaultNow(),
@@ -641,6 +645,8 @@ export const targets = pgTable(
     calls: integer("calls").notNull().default(0),
     /** Calls a day they aim for. */
     dailyCalls: smallint("daily_calls").notNull().default(0),
+    dailyFollowUps: smallint("daily_follow_ups").notNull().default(0),
+    applications: smallint("applications").notNull().default(0),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("targets_uq").on(t.memberId, t.month)],
@@ -765,10 +771,28 @@ export const notifications = pgTable(
     title: text("title").notNull(),
     body: text("body"),
     readAt: ts("read_at"),
+    /** The announcement (or other record) this note is about, for read receipts. */
+    refId: uuid("ref_id"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("notifications_member_idx").on(t.memberId, t.readAt, t.createdAt)],
+  (t) => [index("notifications_member_idx").on(t.memberId, t.readAt, t.createdAt), index("notifications_ref_idx").on(t.refId)],
 );
+
+export const announcements = pgTable("announcements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  body: text("body"),
+  /** normal | important | urgent */
+  priority: text("priority").notNull().default("normal"),
+  /** Null means everyone. */
+  teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+  createdBy: uuid("created_by").references(() => teamMembers.id),
+  expiresAt: ts("expires_at"),
+  archivedAt: ts("archived_at"),
+  recipients: integer("recipients").notNull().default(0),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at"),
+});
 
 /** Ad spend by day and campaign, imported from Meta / Google Ads exports. Used for cost per lead and per admission. */
 export const adSpend = pgTable(

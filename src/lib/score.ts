@@ -40,7 +40,8 @@ export function scoreLead(l: Scorable, s: StageFlags | undefined, now = new Date
   else if (quiet > 21) add(-10, "quiet for 3+ weeks");
 
   if (l.enquiryCount > 1) add(Math.min(15, 5 * l.enquiryCount), `enquired ${l.enquiryCount} times`);
-  if (l.priority === "high") add(10, "high priority");
+  if (l.priority === "urgent") add(15, "urgent");
+  else if (l.priority === "high") add(10, "high priority");
   else if (l.priority === "low") add(-5, "low priority");
   if (l.course) add(5, "course chosen");
   if (l.email) add(3, "email given");

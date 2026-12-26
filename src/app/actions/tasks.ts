@@ -14,7 +14,7 @@ const schema = z.object({
   assigneeId: z.string().uuid().optional(),
   teamId: z.string().uuid().optional(),
   dueAt: z.string().max(40),
-  priority: z.enum(["high", "medium", "low"]).optional(),
+  priority: z.enum(["urgent", "high", "medium", "low"]).optional(),
   category: z.enum(TASK_CATEGORIES).nullable().optional(),
   recurrence: z.enum(["daily", "weekly", "monthly"]).nullable().optional(),
 });
@@ -59,7 +59,7 @@ const editSchema = z.object({
   title: z.string().max(160).optional(),
   note: z.string().max(1000).nullable().optional(),
   dueAt: z.string().max(40).optional(),
-  priority: z.enum(["high", "medium", "low"]).optional(),
+  priority: z.enum(["urgent", "high", "medium", "low"]).optional(),
   assigneeId: z.string().uuid().optional(),
   category: z.enum(TASK_CATEGORIES).nullable().optional(),
 });

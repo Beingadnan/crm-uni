@@ -119,6 +119,8 @@ export type CrmSettings = {
   tags: string[];
   /** Office holidays (YYYY-MM-DD): no SLA clock, no "not started" flags, follow-ups skip them. */
   holidays: string[];
+  /** Shown on partner statements and exports. */
+  business: { name: string; email: string; phone: string; whatsapp: string; website: string; address: string; gstin: string };
   sla: {
     /** Minutes (counted from when the lead reaches the counsellor's shift) for the first call. */
     firstCallMinutes: number;
@@ -164,6 +166,7 @@ export const DEFAULT_SETTINGS: CrmSettings = {
   ],
   tags: ["Working professional", "Needs EMI", "Parent decides", "Referral", "Fresher"],
   holidays: [],
+  business: { name: "Success Mentorix", email: "", phone: "", whatsapp: "", website: "https://www.successmentorix.com", address: "", gstin: "" },
   documentTypes: ["10th marksheet", "12th marksheet", "Graduation marksheet", "Photo ID (Aadhaar or PAN)", "Passport-size photo"],
   sla: { firstCallMinutes: 15, reassignAfterMinutes: 180 },
   cadence: {

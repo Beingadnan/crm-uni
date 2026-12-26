@@ -1,14 +1,11 @@
 "use server";
 
+import { ANNOUNCE_PRIORITY, archiveAnnouncement, createAnnouncement, editAnnouncement, remindUnread } from "@/lib/announcements";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
-import { teamMembers, teams } from "@/db/schema";
 import { setAvailability } from "@/lib/availability";
 import { answerHelp, askForHelp } from "@/lib/help";
 import { ActionError } from "@/lib/leadActions";
-import { notify } from "@/lib/notify";
-import { can } from "@/lib/permissions";
 import { requireMember } from "@/lib/server/session";
 import { audit, run, type ActionState } from "./common";
 
@@ -52,27 +49,52 @@ export async function answerHelpAction(input: { id: string; status: string; resp
 }
 
 /** A message to everyone (admins) or to one team (its leader or admins). Arrives as a notification. */
-export async function announceAction(input: { teamId: string; title: string; body: string }): Promise<ActionState> {
+export async function announceAction(input: { teamId: string; title: string; body: string; priority?: string; expiresAt?: string; id?: string }): Promise<ActionState> {
   const { me, db } = await requireMember();
   return run(async () => {
-    const v = z.object({ teamId: z.string().max(40), title: z.string().trim().min(3).max(120), body: z.string().trim().max(1000) }).safeParse(input);
+    const v = z
+      .object({
+        id: z.string().uuid().optional(),
+        teamId: z.string().max(40),
+        title: z.string().trim().min(3).max(120),
+        body: z.string().trim().max(1000),
+        priority: z.enum(ANNOUNCE_PRIORITY).default("normal"),
+        expiresAt: z.string().max(40).optional(),
+      })
+      .safeParse(input);
     if (!v.success) throw new ActionError("Write a title of at least 3 characters");
-    const all = can(me, "settings.manage") || can(me, "team.manage");
-    let ids: string[];
-    if (!v.data.teamId) {
-      if (!all) throw new ActionError("Only admins can message everyone. Pick your team.");
-      ids = (await db.select({ id: teamMembers.id }).from(teamMembers).where(and(eq(teamMembers.active, true), ne(teamMembers.role, "partner"), isNull(teamMembers.deletedAt)))).map((r) => r.id);
-    } else {
-      if (!/^[0-9a-f-]{36}$/i.test(v.data.teamId)) throw new ActionError("Pick a team");
-      const [t] = await db.select().from(teams).where(eq(teams.id, v.data.teamId));
-      if (!t) throw new ActionError("Pick a team");
-      if (!all && t.leaderId !== me.id) throw new ActionError("You can message only the team you lead");
-      ids = (await db.select({ id: teamMembers.id }).from(teamMembers).where(and(eq(teamMembers.teamId, t.id), eq(teamMembers.active, true), isNull(teamMembers.deletedAt)))).map((r) => r.id);
+    if (v.data.teamId && !/^[0-9a-f-]{36}$/i.test(v.data.teamId)) throw new ActionError("Pick a team");
+    const expiresAt = v.data.expiresAt ? new Date(v.data.expiresAt) : null;
+    if (expiresAt && Number.isNaN(expiresAt.getTime())) throw new ActionError("Check the end date");
+    if (v.data.id) {
+      await editAnnouncement(db, me, v.data.id, { title: v.data.title, body: v.data.body, priority: v.data.priority, expiresAt });
+      await audit(db, me, "announcement.edit", "announcement", v.data.id, { title: v.data.title });
+      revalidatePath("/announcements");
+      return "Announcement updated";
     }
-    ids = ids.filter((id) => id !== me.id);
-    if (!ids.length) throw new ActionError("No one to send it to");
-    await notify(db, ids, { type: "announcement", title: v.data.title, body: `${v.data.body ? `${v.data.body} ` : ""}(from ${me.name})` });
-    await audit(db, me, "announcement", "team", v.data.teamId || null, { title: v.data.title, count: ids.length });
-    return `Sent to ${ids.length} ${ids.length === 1 ? "person" : "people"}`;
+    const row = await createAnnouncement(db, me, { teamId: v.data.teamId || null, title: v.data.title, body: v.data.body, priority: v.data.priority, expiresAt });
+    await audit(db, me, "announcement", "team", v.data.teamId || null, { title: v.data.title, count: row.recipients, id: row.id });
+    revalidatePath("/announcements");
+    return `Sent to ${row.recipients} ${row.recipients === 1 ? "person" : "people"}`;
+  });
+}
+
+export async function announcementOpAction(id: string, op: "archive" | "remind"): Promise<ActionState> {
+  const { me, db } = await requireMember();
+  return run(async () => {
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new ActionError("Announcement not found");
+    if (op === "archive") {
+      await archiveAnnouncement(db, me, id);
+      await audit(db, me, "announcement.archive", "announcement", id, {});
+      revalidatePath("/announcements");
+      return "Archived";
+    }
+    if (op === "remind") {
+      const n = await remindUnread(db, me, id);
+      await audit(db, me, "announcement.remind", "announcement", id, { count: n });
+      revalidatePath("/announcements");
+      return `Reminder sent to ${n} ${n === 1 ? "person" : "people"}`;
+    }
+    throw new ActionError("Unknown action");
   });
 }

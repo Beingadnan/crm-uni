@@ -2,10 +2,10 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DB } from "../db/index.ts";
 import { notifications, teamMembers, teams, type TeamMember } from "../db/schema.ts";
 
-type Note = { type: (typeof notifications.$inferInsert)["type"]; leadId?: string | null; title: string; body?: string | null };
+type Note = { type: (typeof notifications.$inferInsert)["type"]; leadId?: string | null; title: string; body?: string | null; refId?: string | null };
 
 /** New and reassigned leads always notify; everything else respects each person's notification settings. */
-export const ALWAYS_ON: Note["type"][] = ["assigned", "reassigned"];
+export const ALWAYS_ON: Note["type"][] = ["assigned", "reassigned", "announcement"];
 
 export async function notify(tx: DB, memberIds: (string | null | undefined)[], n: Note, now = new Date()) {
   let ids = [...new Set(memberIds.filter(Boolean) as string[])];

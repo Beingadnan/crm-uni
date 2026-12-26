@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { bulkPriorityAction, bulkStageAction, bulkTagAction, deleteLeadsAction, reassignAction } from "@/app/actions/leads";
+import { bulkPriorityAction, bulkStageAction, bulkTagAction, deleteLeadsAction, previewTeamAssignAction, reassignAction } from "@/app/actions/leads";
 import { NativeSelect } from "@/components/common/NativeSelect";
 import { useToastState } from "@/components/common/useToastState";
 import { Button } from "@/components/ui/button";
@@ -25,10 +25,13 @@ export type Row = {
   campaign: string;
   stage: { key: string; label: string; tone: string };
   owner: string | null;
+  team?: string | null;
+  lastContact?: string;
+  lastCall?: string | null;
   next: string;
   overdue: boolean;
   received: string;
-  priority: "high" | "medium" | "low";
+  priority: "urgent" | "high" | "medium" | "low";
   repeats: number;
   /** Null for closed and never-called leads. */
   score: number | null;
@@ -50,7 +53,9 @@ function Bulk({
   canEdit,
   canDelete,
   onDone,
+  teams = [],
 }: {
+  teams?: { id: string; name: string }[];
   selected: string[];
   people: { id: string; label: string }[];
   stages: StageOpt[];
@@ -73,6 +78,19 @@ function Bulk({
   const [e, actE, pE] = useActionState(wrap(bulkTagAction), null);
   const [to, setTo] = useState("");
   const toStage = stages.find((x) => x.key === to);
+  const [giveTo, setGiveTo] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  const pickGive = async (v: string) => {
+    setGiveTo(v);
+    setPreview(null);
+    if (!v.startsWith("team:") || !selected.length) return;
+    const r = await previewTeamAssignAction(selected, v.slice(5));
+    if ("error" in r && r.error) setPreview(r.error);
+    else if ("people" in r && r.people)
+      setPreview(
+        `${r.people.filter((p) => p.gets).map((p) => `${p.name.split(" ")[0]} +${p.gets} (has ${p.open})`).join(", ") || "No one can take leads"}${r.excluded?.length ? `. Left out: ${r.excluded.join(", ")}` : ""}`,
+      );
+  };
   useToastState(e);
   useToastState(d);
   useToastState(a);
@@ -85,7 +103,7 @@ function Bulk({
       {canAssign ? (
         <ActionForm action={actA} state={a} className="flex items-center gap-2">
           {hidden}
-          <NativeSelect name="to" required defaultValue="" className="w-56" aria-label="Give to">
+          <NativeSelect name="to" required value={giveTo} onChange={(ev) => pickGive(ev.target.value)} className="w-56" aria-label="Give to">
             <option value="" disabled>
               Give to…
             </option>
@@ -95,6 +113,15 @@ function Bulk({
                 {p.label}
               </option>
             ))}
+            {teams.length ? (
+              <optgroup label="Share across a team (by workload)">
+                {teams.map((t) => (
+                  <option key={t.id} value={`team:${t.id}`}>
+                    {t.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </NativeSelect>
           <NativeSelect name="reason" defaultValue="" className="w-48" aria-label="Reason">
             <option value="">Reason (optional)</option>
@@ -105,6 +132,7 @@ function Bulk({
           <Button size="sm" variant="outline" disabled={pA || !selected.length}>
             Assign
           </Button>
+          {preview ? <span className="max-w-md text-xs text-muted-foreground" role="status">Preview: {preview}</span> : null}
         </ActionForm>
       ) : null}
       {canEdit ? (
@@ -140,6 +168,7 @@ function Bulk({
             <option value="" disabled>
               Priority…
             </option>
+            <option value="urgent">Urgent</option>
             <option value="high">High</option>
             <option value="medium">Medium</option>
             <option value="low">Low</option>
@@ -203,6 +232,7 @@ export function LeadsTable({
   rows,
   showOwner,
   people,
+  teams = [],
   stages,
   canAssign,
   canEdit,
@@ -211,6 +241,7 @@ export function LeadsTable({
   tags,
   showSource = false,
 }: {
+  teams?: { id: string; name: string }[];
   showSource?: boolean;
   rows: Row[];
   showOwner: boolean;
@@ -228,7 +259,7 @@ export function LeadsTable({
   return (
     <div className="flex flex-col gap-3">
       {bulk && sel.length ? (
-        <Bulk selected={sel} people={people} stages={stages} reasons={reasons} tags={tags} canAssign={canAssign} canEdit={canEdit} canDelete={canDelete} onDone={() => setSel([])} />
+        <Bulk teams={teams} selected={sel} people={people} stages={stages} reasons={reasons} tags={tags} canAssign={canAssign} canEdit={canEdit} canDelete={canDelete} onDone={() => setSel([])} />
       ) : null}
       <div className="overflow-hidden rounded-xl border bg-card shadow-card">
         <Table>
@@ -271,7 +302,7 @@ export function LeadsTable({
                       <Link href={`/leads/${r.id}`} className="font-medium hover:underline">
                         {r.name}
                       </Link>
-                      {r.priority === "high" ? <span className="ml-1.5 rounded bg-brand-soft px-1 text-[11px] font-semibold">High</span> : null}
+                      {r.priority === "urgent" || r.priority === "high" ? <span className={cn("ml-1.5 rounded px-1 text-[11px] font-semibold", r.priority === "urgent" ? "bg-destructive text-white" : "bg-brand-soft")}>{r.priority === "urgent" ? "Urgent" : "High"}</span> : null}
                       {r.repeats > 1 ? <span className="ml-1.5 text-[11px] text-muted-foreground">{r.repeats}× enquired</span> : null}
                       <div className="text-xs text-muted-foreground tabular">
                         #{r.ref}, {r.phone}
@@ -294,6 +325,7 @@ export function LeadsTable({
                     {r.score !== null ? <HeatBadge score={r.score} /> : null}
                   </div>
                   {r.reason ? <div className="mt-0.5 max-w-48 truncate text-[11px] text-muted-foreground">{r.reason}</div> : null}
+                  {!r.reason && r.lastCall ? <div className="mt-0.5 text-[11px] text-muted-foreground">Last call: {r.lastCall.toLowerCase()}</div> : null}
                 </TableCell>
                 {showSource ? (
                 <TableCell className="max-w-48">
@@ -306,6 +338,7 @@ export function LeadsTable({
                     {r.owner ? (
                       <span className="inline-flex items-center gap-2">
                         <PersonAvatar name={r.owner} size={22} /> {r.owner.split(" ")[0]}
+                        {r.team ? <span className="text-xs text-muted-foreground">{r.team}</span> : null}
                       </span>
                     ) : (
                       <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">Waiting</span>
@@ -320,6 +353,7 @@ export function LeadsTable({
                   ) : (
                     <span className="text-xs text-muted-foreground">{r.closed ? "Closed" : "Not set"}</span>
                   )}
+                  {r.lastContact ? <div className="mt-0.5 text-[11px] text-muted-foreground">Last contact {r.lastContact}</div> : null}
                 </TableCell>
                 <TableCell className="pr-4 text-right text-xs whitespace-nowrap text-muted-foreground">{r.received}</TableCell>
               </TableRow>

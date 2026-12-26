@@ -1,4 +1,5 @@
 import { getSessionState } from "@/lib/server/session";
+import { getSettings } from "@/lib/settings";
 import { portalData, statement } from "@/lib/partnerPortal";
 import { eq } from "drizzle-orm";
 import { partners } from "@/db/schema";
@@ -22,8 +23,10 @@ export async function GET(req: Request) {
   const { students, payouts, pays } = await portalData(s.db, s.me.partnerId);
   const st = statement(payouts, pays, from, to);
   const name = new Map(students.map((x) => [x.id, x]));
+  const biz = (await getSettings(s.db)).business;
   const lines = [
-    ["Success Mentorix partner statement"],
+    [`${biz.name} partner statement`],
+    ...[[biz.address], [biz.email, biz.phone, biz.website], biz.gstin ? [`GSTIN ${biz.gstin}`] : []].filter((l) => l.some(Boolean)),
     ["Partner", p?.company || p?.name || "", `P-${p?.code ?? ""}`],
     ["Period", from, to],
     ["Generated", new Date().toISOString()],

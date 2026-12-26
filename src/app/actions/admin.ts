@@ -152,6 +152,10 @@ export async function saveListsAction(_: ActionState, f: FormData): Promise<Acti
   const { me, db } = await requirePerm("settings.manage");
   return run(async () => {
     const list = (k: string) => str(f, k).split("\n").map((x) => x.trim().slice(0, 120)).filter(Boolean).slice(0, 300);
+    // Check everything before saving anything, so a bad line doesn't half-save the form.
+    const days = list("holidays");
+    const bad = days.filter((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(new Date(`${d}T00:00:00Z`).getTime()));
+    if (bad.length) throw new ActionError(`Write holidays as YYYY-MM-DD, one per line (check: ${bad.slice(0, 3).join(", ")})`);
     await saveSetting(db, "universities", list("universities"));
     await saveSetting(db, "courses", list("courses"));
     await saveSetting(db, "intakes", list("intakes"));
@@ -161,13 +165,34 @@ export async function saveListsAction(_: ActionState, f: FormData): Promise<Acti
     const reasons = [...new Set(list("closeReasons").map((x) => x.slice(0, 80)))].slice(0, 30);
     await saveSetting(db, "closeReasons", reasons.length ? reasons : DEFAULT_SETTINGS.closeReasons);
     await saveSetting(db, "tags", [...new Set(list("tags").map((x) => x.slice(0, 40)))].slice(0, 40));
-    const days = list("holidays");
-    const bad = days.filter((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(new Date(`${d}T00:00:00Z`).getTime()));
-    if (bad.length) throw new ActionError(`Write holidays as YYYY-MM-DD, one per line (check: ${bad.slice(0, 3).join(", ")})`);
     await saveSetting(db, "holidays", [...new Set(days)].sort().slice(0, 100));
     await audit(db, me, "settings.lists", "settings", null);
     revalidatePath("/settings");
     return "Lists saved";
+  });
+}
+
+const businessSchema = z.object({
+  name: z.string().trim().min(2, "Business name is needed").max(120),
+  email: z.union([z.literal(""), z.string().trim().email("Check the email")]),
+  phone: z.string().trim().max(30),
+  whatsapp: z.string().trim().max(30),
+  website: z.union([z.literal(""), z.string().trim().url("Website must start with https://").max(200)]),
+  address: z.string().trim().max(400),
+  gstin: z.string().trim().max(20),
+});
+
+/** The business details used on statements, exports and messages. */
+export async function saveBusinessAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const { me, db } = await requirePerm("settings.manage");
+  return run(async () => {
+    const v = businessSchema.safeParse({ name: str(f, "name"), email: str(f, "email"), phone: str(f, "phone"), whatsapp: str(f, "whatsapp"), website: str(f, "website"), address: str(f, "address"), gstin: str(f, "gstin") });
+    if (!v.success) throw new ActionError(v.error.issues[0]?.message ?? "Check the details");
+    const before = (await getSettings(db)).business;
+    await saveSetting(db, "business", v.data);
+    await audit(db, me, "settings.business", "settings", null, { before, after: v.data });
+    revalidatePath("/settings");
+    return "Business details saved";
   });
 }
 

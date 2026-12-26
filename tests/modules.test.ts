@@ -5,9 +5,10 @@ import { getDb, type DB } from "../src/db/index.ts";
 import { applications, documentVersions, leadDocuments, leads, notifications, partnerPayouts, partnerRequests, partners, statuses, taskComments, tasks, teamMembers, teams, type TeamMember } from "../src/db/schema.ts";
 import { DEFAULT_SETTINGS, DEFAULT_STATUSES, type CrmSettings } from "../src/lib/defaults.ts";
 import { intakeLead } from "../src/lib/intake.ts";
-import { ActionError, assertNotDoubleSave, logCall, reassign } from "../src/lib/leadActions.ts";
-import { addTaskComment, createTask, createTeamTask, editTask, setTaskStatus } from "../src/lib/tasks.ts";
-import { recordUpload, readiness, saveApplication, setApplicationStatus, setDocumentStatus } from "../src/lib/admissions.ts";
+import { ActionError, assertNotDoubleSave, logCall, planTeamAssign, reassign } from "../src/lib/leadActions.ts";
+import { activeFor, archiveAnnouncement, createAnnouncement, readStatus, remindUnread } from "../src/lib/announcements.ts";
+import { addTaskComment, createTask, createTeamTask, editTask, remindTasks, setTaskStatus } from "../src/lib/tasks.ts";
+import { recordUpload, readiness, remindDeadlines, saveApplication, setApplicationStatus, setDocumentStatus } from "../src/lib/admissions.ts";
 import { createPartnerRequest, decideCommission, recordPartnerPayment } from "../src/lib/commission.ts";
 import { milestoneOf } from "../src/lib/partnerMilestones.ts";
 import { statement } from "../src/lib/partnerPortal.ts";
@@ -189,5 +190,69 @@ describe("module 12: holidays", () => {
       setHolidays([]);
     }
     assert.equal(onShift(shift, mon), true);
+  });
+});
+
+describe("gaps: team sharing, announcements, escalation, deadlines", () => {
+  test("sharing across a team goes to the least busy, skipping people who are off", async () => {
+    const [t1] = await db.insert(teams).values({ name: "North" }).returning();
+    const owner = await member("Owner", "super_admin");
+    const a = await member("Asha", "counsellor", { teamId: t1.id });
+    const b = await member("Bilal", "counsellor", { teamId: t1.id });
+    await member("Chetan", "counsellor", { teamId: t1.id, receivesLeads: false });
+    await lead(a.id);
+    await lead(a.id);
+    const ids = [await lead(null), await lead(null), await lead(null), await lead(null)];
+    const r = await planTeamAssign(db, owner, ids, t1.id);
+    assert.deepEqual(r.excluded, ["Chetan"]);
+    assert.equal(r.plan.get(b.id)!.length, 3);
+    assert.equal(r.plan.get(a.id)!.length, 1);
+    await assert.rejects(planTeamAssign(db, a, ids, t1.id), ActionError);
+  });
+
+  test("an announcement reaches its team, shows until it expires, and reminds only the unread", async () => {
+    const [t1] = await db.insert(teams).values({ name: "North" }).returning();
+    const owner = await member("Owner", "super_admin");
+    const a = await member("Asha", "counsellor", { teamId: t1.id });
+    const b = await member("Bilal", "counsellor", { teamId: t1.id });
+    const other = await member("Zoya", "counsellor");
+    const row = await createAnnouncement(db, owner, { teamId: t1.id, title: "New fee list", body: "Read it", priority: "important", expiresAt: new Date(now.getTime() + 86_400_000) }, now);
+    assert.equal((await activeFor(db, { id: a.id, teamId: t1.id }, now)).length, 1);
+    assert.equal((await activeFor(db, { id: other.id, teamId: null }, now)).length, 0);
+    assert.equal((await activeFor(db, { id: a.id, teamId: t1.id }, new Date(now.getTime() + 2 * 86_400_000))).length, 0);
+    await db.update(notifications).set({ readAt: now }).where(eq(notifications.memberId, a.id));
+    const st = (await readStatus(db, [row.id])).get(row.id)!;
+    assert.equal(st.read, 1);
+    assert.deepEqual(st.unread, ["Bilal"]);
+    assert.equal(await remindUnread(db, owner, row.id, now), 1);
+    assert.equal((await db.select().from(notifications).where(eq(notifications.memberId, b.id))).length, 2);
+    await assert.rejects(remindUnread(db, a, row.id, now), ActionError);
+    await archiveAnnouncement(db, owner, row.id, now);
+    assert.equal((await activeFor(db, { id: a.id, teamId: t1.id }, now)).length, 0);
+  });
+
+  test("a task still open 3 hours after its deadline tells the giver once", async () => {
+    const owner = await member("Owner", "super_admin");
+    const a = await member("Asha");
+    const t = await createTask(db, owner, { title: "Send the fee PDF", assigneeId: a.id, dueAt: now }, now);
+    const later = new Date(now.getTime() + 4 * 3_600_000);
+    await remindTasks(db, later);
+    await remindTasks(db, later);
+    const notes = await db.select().from(notifications).where(eq(notifications.memberId, owner.id));
+    assert.equal(notes.filter((n) => n.title.includes("overdue")).length, 1);
+    assert.ok((await db.select().from(tasks).where(eq(tasks.id, t.id)))[0].escalatedAt);
+  });
+
+  test("application deadline reminders go out at 7, 3, 1 days and on the day, once each", async () => {
+    const owner = await member("Owner", "super_admin");
+    const a = await member("Asha");
+    const id = await lead(a.id);
+    const day = (n: number) => new Date(Date.parse("2026-12-21T06:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
+    await saveApplication(db, owner, { leadId: id, university: "Test University", course: "Online MBA", deadline: day(7) }, now);
+    const sent: number[] = [];
+    for (const d of [0, 0, 2, 4, 5, 6, 7, 8]) sent.push(await remindDeadlines(db, new Date(now.getTime() + d * 86_400_000)));
+    assert.deepEqual(sent, [1, 0, 0, 1, 0, 1, 1, 0]);
+    const titles = (await db.select().from(notifications).where(eq(notifications.memberId, a.id))).map((n) => n.title).filter((t) => t.startsWith("Deadline"));
+    assert.equal(titles.length, 4);
   });
 });

@@ -8,6 +8,7 @@ import { notify, supervisorsOf } from "./notify.ts";
 import { rescoreAll } from "./score.ts";
 import { runMonitoring } from "./monitor.ts";
 import { remindTasks } from "./tasks.ts";
+import { remindDeadlines } from "./admissions.ts";
 import { shiftMinutesBetween } from "./time.ts";
 
 const timeFmt = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
@@ -117,6 +118,7 @@ export async function runTick(db: DB, cfg: CrmSettings, now = new Date()) {
   const rescored = await rescoreAll(db, now);
   const monitored = await runMonitoring(db, cfg.monitoring, now);
   const taskReminders = await remindTasks(db, now);
+  const deadlineReminders = await remindDeadlines(db, now);
 
-  return { late, reassigned, assigned, reminders: dueRows.length + soon.length, automated, rescored, taskReminders, ...monitored };
+  return { late, reassigned, assigned, reminders: dueRows.length + soon.length, automated, rescored, taskReminders, deadlineReminders, ...monitored };
 }

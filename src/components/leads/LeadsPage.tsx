@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OUTCOME_LABEL } from "@/lib/format";
 import { asc, desc, isNotNull, isNull, sql } from "drizzle-orm";
 import { CopyCheck, Download, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/components/common/bits";
@@ -6,11 +7,11 @@ import { NativeSelect } from "@/components/common/NativeSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { DB } from "@/db";
-import { leads, sourceEnum, statuses, teamMembers } from "@/db/schema";
+import { leads, sourceEnum, statuses, teamMembers, teams } from "@/db/schema";
 import { fmtWhen, formatPhoneSafe } from "@/lib/format";
 import { sourceLabel } from "@/lib/intake";
 import { visibleOwners } from "@/lib/leadActions";
-import { can, ROLE_LABEL, type Actor } from "@/lib/permissions";
+import { can, type Actor } from "@/lib/permissions";
 import { workloadLabel, workloadOf } from "@/lib/members";
 import { seesSource } from "@/lib/sourceAccess";
 import { getSettings } from "@/lib/settings";
@@ -25,6 +26,7 @@ const ALL_VIEWS: [string, string][] = [
   ["", "All"],
   ["open", "Open"],
   ["unassigned", "Unassigned"],
+  ["waiting", "Unassigned 1h+"],
   ["due", "Due now"],
   ["hot", "Hot"],
   ["new", "New, not called"],
@@ -56,7 +58,13 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
         ? [asc(leads.createdAt)]
         : f.sort === "score"
           ? [desc(leads.score), desc(leads.lastEnquiryAt)]
-          : [desc(leads.lastEnquiryAt)];
+          : f.sort === "priority"
+            ? [asc(leads.priority), asc(sql`${leads.nextFollowUpAt} nulls last`)]
+            : f.sort === "contacted"
+              ? [asc(sql`${leads.lastActivityAt} nulls first`)]
+              : f.sort === "updated"
+                ? [desc(leads.updatedAt)]
+                : [desc(leads.lastEnquiryAt)];
   const owners = await visibleOwners(db, me);
   const [rows, [{ n }], sts, team, campaigns] = await Promise.all([
     db.select().from(leads).where(where).orderBy(...order).limit(PAGE).offset((page - 1) * PAGE),
@@ -66,7 +74,7 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
     src ? db.selectDistinct({ c: leads.campaign }).from(leads).where(isNotNull(leads.campaign)).orderBy(asc(leads.campaign)).limit(200) : Promise.resolve([]),
   ]);
   const st = new Map(sts.map((s) => [s.key, s]));
-  const VIEWS = ALL_VIEWS.filter(([k]) => (k === "unassigned" ? !mine && can(me, "leads.assign") : k === "repeat" ? !mine : true));
+  const VIEWS = ALL_VIEWS.filter(([k]) => (k === "unassigned" || k === "waiting" ? !mine && can(me, "leads.assign") : k === "repeat" ? !mine : true));
   const viewCounts = await Promise.all(
     VIEWS.map(async ([k]) => {
       const w = await leadWhere(db, me, { ...f, view: k || undefined }, { mine });
@@ -75,10 +83,21 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
     }),
   );
   const who = new Map(team.map((t) => [t.id, t.name]));
+  const teamList = await db.select({ id: teams.id, name: teams.name, leaderId: teams.leaderId }).from(teams).orderBy(asc(teams.name));
+  const teamOf = new Map(team.map((t) => [t.id, teamList.find((x) => x.id === t.teamId)?.name ?? null]));
   const visibleTeam = team.filter((t) => t.role !== "partner" && (owners === "all" || owners.includes(t.id)));
   const assignable = visibleTeam.filter((t) => t.active);
   const load = can(me, "leads.assign") ? await workloadOf(db, assignable.map((t) => t.id)) : new Map();
   const showOwner = !mine;
+  const lastCalls = rows.length
+    ? new Map(
+        (
+          (await db.execute(
+            sql`select distinct on (lead_id) lead_id, outcome from activities where type = 'call' and lead_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by lead_id, created_at desc`,
+          )) as unknown as { rows: { lead_id: string; outcome: string }[] }
+        ).rows.map((r) => [r.lead_id, r.outcome]),
+      )
+    : new Map<string, string>();
   const data: Row[] = rows.map((l) => {
     const s = st.get(l.statusKey);
     return {
@@ -91,6 +110,9 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
       campaign: src ? (l.campaign ?? "") : "",
       stage: { key: l.statusKey, label: s?.label ?? l.statusKey, tone: s?.tone ?? "neutral" },
       owner: l.ownerId ? who.get(l.ownerId) ?? null : null,
+      team: l.ownerId ? (teamOf.get(l.ownerId) ?? null) : null,
+      lastContact: l.lastActivityAt ? fmtWhen(l.lastActivityAt, now) : "",
+      lastCall: lastCalls.get(l.id) ? (OUTCOME_LABEL as Record<string, string>)[lastCalls.get(l.id)!] ?? null : null,
       next: s?.isClosed ? "" : fmtWhen(l.nextFollowUpAt, now),
       overdue: !s?.isClosed && !!l.nextFollowUpAt && l.nextFollowUpAt.getTime() < now.getTime() - 15 * 60_000,
       received: fmtWhen(l.createdAt, now),
@@ -202,7 +224,7 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
             </Button>
           ) : null}
         </div>
-        <details className="group" open={!!(f.priority || f.campaign || f.course || f.from || f.to || f.sort || f.tag || f.heat || f.reason)}>
+        <details className="group" open={!!(f.priority || f.campaign || f.course || f.from || f.to || f.sort || f.tag || f.heat || f.reason || f.team)}>
           <summary className="inline-flex cursor-pointer items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <SlidersHorizontal className="size-3.5" aria-hidden /> More filters
           </summary>
@@ -229,6 +251,7 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
             </NativeSelect>
             <NativeSelect name="priority" defaultValue={f.priority ?? ""} aria-label="Priority" className="bg-card">
               <option value="">Any priority</option>
+              <option value="urgent">Urgent</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
@@ -244,6 +267,16 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
               </NativeSelect>
             ) : null}
             <Input name="course" defaultValue={f.course} placeholder="Course" aria-label="Course" className="bg-card" />
+            {!mine && teamList.length > 1 ? (
+              <NativeSelect name="team" defaultValue={f.team ?? ""} aria-label="Team" className="bg-card">
+                <option value="">All teams</option>
+                {teamList.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            ) : null}
             <Input type="date" name="from" defaultValue={f.from} aria-label="Received from" className="bg-card" />
             <Input type="date" name="to" defaultValue={f.to} aria-label="Received to" className="bg-card" />
             <NativeSelect name="sort" defaultValue={f.sort ?? ""} aria-label="Sort" className="bg-card">
@@ -251,6 +284,9 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
               <option value="next">Next follow-up first</option>
               <option value="old">Oldest first</option>
               <option value="score">Hottest first</option>
+              <option value="priority">Priority first</option>
+              <option value="contacted">Longest since last contact</option>
+              <option value="updated">Recently updated</option>
             </NativeSelect>
           </div>
         </details>
@@ -261,6 +297,7 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
         rows={data}
         showOwner={showOwner}
         people={assignable.map((t) => ({ id: t.id, label: workloadLabel(t.name, load.get(t.id)) }))}
+        teams={can(me, "leads.assign") ? teamList.filter((t) => owners === "all" || t.leaderId === me.id || assignable.some((p) => p.teamId === t.id)).map((t) => ({ id: t.id, name: t.name })) : []}
         stages={sts.filter((s) => s.active).map((s) => ({ key: s.key, label: s.label, needsReason: s.needsReason, closes: s.isClosed && !s.isAdmitted }))}
         reasons={cfg.closeReasons}
         tags={cfg.tags}

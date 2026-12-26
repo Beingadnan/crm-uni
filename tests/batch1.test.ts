@@ -104,12 +104,12 @@ describe("monthly targets", () => {
     const { from, to } = monthBounds(month);
     assert.equal(from.toISOString(), "2026-11-30T18:30:00.000Z");
     assert.equal(to.toISOString(), "2026-12-31T18:30:00.000Z");
-    await saveTarget(db, a.id, month, 4, 200);
+    await saveTarget(db, a.id, month, 4, 200, MON_11, 0, 15, 6);
     const id = await add();
     await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "contacted", followUpAt: new Date(MON_11.getTime() + 86_400_000) }, cfg, MON_11);
     await changeStage(db, a, id, "admitted", new Date(MON_11.getTime() + 86_400_000), MON_11, { cfg });
     const [p] = await monthProgress(db, month, [a.id]);
-    assert.deepEqual(p, { memberId: a.id, admissionsTarget: 4, callsTarget: 200, dailyCallsTarget: 0, admissions: 1, calls: 1 });
+    assert.deepEqual(p, { memberId: a.id, admissionsTarget: 4, callsTarget: 200, dailyCallsTarget: 0, dailyFollowUpsTarget: 15, applicationsTarget: 6, admissions: 1, calls: 1, applications: 0 });
     await saveTarget(db, a.id, month, 0, 0);
     assert.equal((await db.select().from(targets)).length, 0);
   });

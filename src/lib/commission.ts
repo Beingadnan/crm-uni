@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB } from "../db/index.ts";
-import { activities, partnerPayments, partnerPayouts, partnerRequests, partners, teamMembers, type Payout } from "../db/schema.ts";
+import { activities, partnerPayments, partnerPayouts, partnerRequests, partners, teamMembers } from "../db/schema.ts";
 import { ActionError } from "./leadActions.ts";
 import { notify } from "./notify.ts";
 import { can, type Actor } from "./permissions.ts";

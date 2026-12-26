@@ -1,3 +1,5 @@
+import { AnnouncementBanner } from "@/components/team/AnnouncementBanner";
+import { activeFor } from "@/lib/announcements";
 import Link from "next/link";
 import { and, asc, inArray, isNull, ne, sql } from "drizzle-orm";
 import { ChevronLeft, ChevronRight, GraduationCap, PhoneCall, LifeBuoy, PhoneIncoming, TriangleAlert, UserCheck, UserX } from "lucide-react";
@@ -81,8 +83,31 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
   const helpTotal = helpRows.reduce((n, h) => n + h.n, 0);
   const goals = new Map((await monthProgress(db, monthKey(now), ids)).map((g) => [g.memberId, g.dailyCallsTarget]));
   const tasksOverdue = rows.reduce((n, r) => n + r.s.tasksOverdue, 0);
+  // One line per team, for the owner looking across teams.
+  const leaderIds = allTeams.map((t) => t.leaderId).filter((x): x is string => !!x);
+  const leaderName = new Map(leaderIds.length ? (await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(inArray(teamMembers.id, leaderIds))).map((m) => [m.id, m.name]) : []);
+  const teamRows =
+    !teamId && allTeams.length > 1
+      ? allTeams
+          .map((t) => {
+            const mine = rows.filter((r) => r.p.teamId === t.id);
+            return {
+              t,
+              leader: t.leaderId ? (leaderName.get(t.leaderId) ?? null) : null,
+              people: mine.length,
+              working: mine.filter((r) => r.pr.state === "active").length,
+              idle: mine.filter((r) => r.pr.state === "idle" || r.pr.state === "not_started").length,
+              help: mine.reduce((n, r) => n + (help.get(r.p.id)?.n ?? 0), 0),
+              uncalled: mine.reduce((n, r) => n + r.s.uncalledNew, 0),
+              overdue: mine.reduce((n, r) => n + r.s.overdueNow, 0),
+              calls: mine.reduce((n, r) => n + r.s.calls, 0),
+            };
+          })
+          .filter((x) => x.people)
+      : [];
   const q = (d: string) => `/team-today?${new URLSearchParams({ day: d, ...(teamId ? { team: teamId } : {}) })}`;
 
+  const notices = await activeFor(db, { id: me.id, teamId: me.teamId ?? null });
   return (
     <>
       <PageHeader title="Team Today" description={`${dayFmt.format(day)}. Who is working, who has not started, and anything that needs a look. From what each person logs in the CRM.`}>
@@ -103,6 +128,7 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
           ) : null}
         </div>
       </PageHeader>
+      <AnnouncementBanner items={notices} />
 
       {allTeams.length > 1 ? (
         <nav aria-label="Team" className="flex flex-wrap gap-2">
@@ -116,6 +142,44 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
             </Link>
           ))}
         </nav>
+      ) : null}
+
+      {teamRows.length ? (
+        <section className="overflow-x-auto rounded-2xl border bg-card shadow-card" aria-label="Teams">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Team</th>
+                <th className="px-2 py-2 text-right font-medium">People</th>
+                <th className="px-2 py-2 text-right font-medium">Working</th>
+                <th className="px-2 py-2 text-right font-medium">Idle or not started</th>
+                <th className="px-2 py-2 text-right font-medium">Help requests</th>
+                <th className="px-2 py-2 text-right font-medium">New, not called</th>
+                <th className="px-2 py-2 text-right font-medium">Overdue follow-ups</th>
+                <th className="px-4 py-2 text-right font-medium">Calls</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {teamRows.map((x) => (
+                <tr key={x.t.id}>
+                  <td className="px-4 py-2">
+                    <Link href={`/team-today?team=${x.t.id}`} className="font-medium hover:underline">
+                      {x.t.name}
+                    </Link>
+                    {x.leader ? <span className="block text-xs text-muted-foreground">Leader: {x.leader}</span> : null}
+                  </td>
+                  <td className="px-2 py-2 text-right tabular">{x.people}</td>
+                  <td className="px-2 py-2 text-right tabular">{x.working}</td>
+                  <td className={cn("px-2 py-2 text-right tabular", x.idle && "text-warning")}>{x.idle}</td>
+                  <td className={cn("px-2 py-2 text-right tabular", x.help && "text-destructive")}>{x.help}</td>
+                  <td className="px-2 py-2 text-right tabular">{x.uncalled}</td>
+                  <td className={cn("px-2 py-2 text-right tabular", x.overdue && "text-destructive")}>{x.overdue}</td>
+                  <td className="px-4 py-2 text-right tabular">{x.calls}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       ) : null}
 
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2">

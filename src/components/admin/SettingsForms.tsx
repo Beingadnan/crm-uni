@@ -3,7 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { saveCustomFieldsAction, saveGeneralAction, saveListsAction, savePermissionsAction, saveRuleAction, saveStageAction, saveTemplatesAction } from "@/app/actions/admin";
+import { saveBusinessAction, saveCustomFieldsAction, saveGeneralAction, saveListsAction, savePermissionsAction, saveRuleAction, saveStageAction, saveTemplatesAction } from "@/app/actions/admin";
 import { Field, NativeSelect } from "@/components/common/NativeSelect";
 import { useToastState } from "@/components/common/useToastState";
 import { Button } from "@/components/ui/button";
@@ -520,5 +520,26 @@ export function CustomFieldsEditor({ initial }: { initial: CrmSettings["customFi
         </Button>
       </div>
     </div>
+  );
+}
+
+export function BusinessForm({ cfg }: { cfg: CrmSettings }) {
+  const [s, act, pending] = useActionState(saveBusinessAction, null);
+  useToastState(s);
+  const b = cfg.business;
+  return (
+    <ActionForm action={act} state={s} className="flex max-w-2xl flex-col gap-4">
+      <p className="text-sm text-muted-foreground">Shown at the top of partner statements and exports. Leave a field empty to keep it off.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Business name"><Input name="name" defaultValue={b.name} required maxLength={120} /></Field>
+        <Field label="Website"><Input name="website" type="url" defaultValue={b.website} placeholder="https://" maxLength={200} /></Field>
+        <Field label="Email"><Input name="email" type="email" defaultValue={b.email} maxLength={160} /></Field>
+        <Field label="Phone"><Input name="phone" type="tel" defaultValue={b.phone} maxLength={30} /></Field>
+        <Field label="WhatsApp"><Input name="whatsapp" type="tel" defaultValue={b.whatsapp} maxLength={30} /></Field>
+        <Field label="GSTIN" hint="optional"><Input name="gstin" defaultValue={b.gstin} maxLength={20} /></Field>
+      </div>
+      <Field label="Address"><Textarea name="address" defaultValue={b.address} rows={3} maxLength={400} /></Field>
+      <div><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save business details"}</Button></div>
+    </ActionForm>
   );
 }

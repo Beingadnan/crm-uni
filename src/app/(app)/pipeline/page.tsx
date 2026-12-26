@@ -55,7 +55,7 @@ export default async function Pipeline({ searchParams }: { searchParams: Promise
     owner: l.ownerId ? who.get(l.ownerId) ?? "" : "Unassigned",
     next: l.nextFollowUpAt ? fmtWhen(l.nextFollowUpAt, now) : "",
     overdue: !!l.nextFollowUpAt && l.nextFollowUpAt.getTime() < now.getTime() - 15 * 60_000,
-    high: l.priority === "high",
+    high: l.priority === "high" || l.priority === "urgent",
     stage: l.statusKey,
     ...(src ? { source: l.source } : {}),
     score: showsHeat(l, stMap.get(l.statusKey)) ? l.score : null,

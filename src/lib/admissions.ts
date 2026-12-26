@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { DB } from "../db/index.ts";
 import { activities, appointments, applications, courses, documentVersions, leadDocuments, leads, statuses, tasks, teamMembers, type Application, type Lead } from "../db/schema.ts";
 import { fireEvent } from "./automations.ts";
@@ -95,7 +95,9 @@ export async function saveApplication(db: DB, a: Actor, input: ApplicationInput,
     updatedAt: now,
   };
   if (input.id) {
-    const [row] = await db.update(applications).set(data).where(and(eq(applications.id, input.id), eq(applications.leadId, lead.id))).returning();
+    const [old] = await db.select({ deadline: applications.deadline }).from(applications).where(eq(applications.id, input.id));
+    // A new deadline starts the reminders again.
+    const [row] = await db.update(applications).set({ ...data, ...(old && old.deadline !== data.deadline ? { deadlineAlerted: null } : {}) }).where(and(eq(applications.id, input.id), eq(applications.leadId, lead.id))).returning();
     if (!row) throw new ActionError("Unknown application");
     return row;
   }
@@ -287,4 +289,27 @@ export function readiness(app: Pick<Application, "appNo" | "deadline" | "feePais
   ];
   const done = items.filter((i) => i.ok).length;
   return { items, level: done === items.length ? ("ready" as const) : done === 0 ? ("not" as const) : ("partly" as const) };
+}
+
+/** Reminds the counsellor 7, 3 and 1 days before an application deadline and on the day; each once. */
+export async function remindDeadlines(db: DB, now = new Date()) {
+  const today = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const rows = await db
+    .select({ a: applications, name: leads.name, ownerId: leads.ownerId })
+    .from(applications)
+    .innerJoin(leads, eq(leads.id, applications.leadId))
+    .where(and(inArray(applications.status, ["draft", "ready", "info_requested", "on_hold"]), isNotNull(applications.deadline), gte(applications.deadline, today)));
+  let sent = 0;
+  for (const { a, name, ownerId } of rows) {
+    const days = Math.round((Date.parse(`${a.deadline}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+    const step = days <= 0 ? "0" : days <= 1 ? "1" : days <= 3 ? "3" : days <= 7 ? "7" : null;
+    if (!step || a.deadlineAlerted === step || !ownerId) continue;
+    // Only move forward: 7, then 3, then 1, then 0.
+    if (a.deadlineAlerted && Number(a.deadlineAlerted) <= Number(step)) continue;
+    const [claimed] = await db.update(applications).set({ deadlineAlerted: step }).where(and(eq(applications.id, a.id), a.deadlineAlerted ? eq(applications.deadlineAlerted, a.deadlineAlerted) : isNull(applications.deadlineAlerted))).returning({ id: applications.id });
+    if (!claimed) continue;
+    await notify(db, [ownerId], { type: "stage_alert", leadId: a.leadId, title: `${step === "0" ? "Deadline today" : `Deadline in ${step} day${step === "1" ? "" : "s"}`}: ${name}, ${a.university}`, body: a.nextAction ? `Next: ${a.nextAction}` : null }, now);
+    sent++;
+  }
+  return sent;
 }

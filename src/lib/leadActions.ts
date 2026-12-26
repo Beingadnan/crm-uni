@@ -93,7 +93,7 @@ export type CallInput = {
   /** Required when the outcome is "spoke". */
   statusKey?: string | null;
   followUpAt?: Date | null;
-  priority?: "high" | "medium" | "low" | null;
+  priority?: "urgent" | "high" | "medium" | "low" | null;
   note?: string | null;
   durationSec?: number | null;
   /** Why the lead is closing, when the stage asks for one. */
@@ -399,12 +399,18 @@ export async function reassign(db: DB, a: Actor, leadIds: string[], toId: string
             ...(lead.statusKey === "new_enquiry" ? { statusKey: "assigned", stageChangedAt: now } : {}),
           })
           .where(eq(leads.id, lead.id));
+        // Keep the team move in the history too, not just the person.
+        const [prev] = lead.ownerId ? await tx.select({ name: teamMembers.name, teamId: teamMembers.teamId }).from(teamMembers).where(eq(teamMembers.id, lead.ownerId)) : [];
+        const teamIds = [prev?.teamId, target.teamId].filter((x): x is string => !!x);
+        const tn = teamIds.length ? new Map((await tx.select({ id: teams.id, name: teams.name }).from(teams).where(inArray(teams.id, teamIds))).map((t) => [t.id, t.name])) : new Map<string, string>();
+        const fromTeam = prev?.teamId ? (tn.get(prev.teamId) ?? null) : null;
+        const toTeam = target.teamId ? (tn.get(target.teamId) ?? null) : null;
         await tx.insert(activities).values({
           leadId: lead.id,
           actorId: a.id,
           type: lead.ownerId ? "reassigned" : "assigned",
-          body: `Given to ${target.name} by ${a.name}${why ? `. Reason: ${why}` : ""}`,
-          meta: { from: lead.ownerId, to: target.id, ...(why ? { reason: why } : {}) },
+          body: `Given to ${target.name}${prev ? ` (was ${prev.name})` : ""}${fromTeam !== toTeam && toTeam ? `, team ${fromTeam ?? "none"} to ${toTeam}` : ""} by ${a.name}${why ? `. Reason: ${why}` : ""}`,
+          meta: { from: lead.ownerId, to: target.id, fromTeam, toTeam, ...(why ? { reason: why } : {}) },
           createdAt: now,
         });
         await notify(tx, [target.id], { type: lead.ownerId ? "reassigned" : "assigned", leadId: lead.id, title: `New lead: ${lead.name}`, body: `Given to you by ${a.name}` }, now);
@@ -458,4 +464,34 @@ export async function nextLeadFor(db: DB, ownerId: string, excludeId: string, no
     )
     .limit(1);
   return row ?? null;
+}
+
+/** Who in a team would get how many of these leads: least-loaded first, only active people who take leads. */
+export async function planTeamAssign(db: DB, a: Actor, leadIds: string[], teamId: string) {
+  if (!can(a, "leads.assign")) throw new ActionError("Your role can't assign leads");
+  const owners = await visibleOwners(db, a);
+  const people = (
+    await db
+      .select({ id: teamMembers.id, name: teamMembers.name })
+      .from(teamMembers)
+      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.active, true), eq(teamMembers.receivesLeads, true), isNull(teamMembers.deletedAt)))
+  ).filter((p) => owners === "all" || owners.includes(p.id));
+  const excluded = (
+    await db
+      .select({ name: teamMembers.name })
+      .from(teamMembers)
+      .where(and(eq(teamMembers.teamId, teamId), isNull(teamMembers.deletedAt), or(eq(teamMembers.active, false), eq(teamMembers.receivesLeads, false))))
+  ).map((p) => p.name);
+  if (!people.length) return { people: [], excluded, plan: new Map<string, string[]>() };
+  const load = new Map<string, number>();
+  const res = await db.execute(sql`
+    select l.owner_id as id, count(*)::int as n from leads l join statuses s on s.key = l.status_key
+    where not s.is_closed and l.owner_id in (${sql.join(people.map((p) => sql`${p.id}::uuid`), sql`, `)}) group by l.owner_id`);
+  for (const r of (res as unknown as { rows: { id: string; n: number }[] }).rows) load.set(r.id, r.n);
+  const plan = new Map<string, string[]>(people.map((p) => [p.id, []]));
+  for (const id of leadIds) {
+    const pick = [...people].sort((x, y) => (load.get(x.id) ?? 0) + plan.get(x.id)!.length - ((load.get(y.id) ?? 0) + plan.get(y.id)!.length) || x.name.localeCompare(y.name))[0];
+    plan.get(pick.id)!.push(id);
+  }
+  return { people: people.map((p) => ({ ...p, open: load.get(p.id) ?? 0, gets: plan.get(p.id)!.length })), excluded, plan };
 }

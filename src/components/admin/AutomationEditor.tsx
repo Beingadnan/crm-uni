@@ -255,7 +255,8 @@ export function AutomationEditor({
                   </div>
                 ) : null}
                 {a.type === "set_priority" ? (
-                  <NativeSelect value={a.priority} onChange={(e) => setAction(i, { ...a, priority: e.target.value as "high" | "medium" | "low" })} aria-label="Priority">
+                  <NativeSelect value={a.priority} onChange={(e) => setAction(i, { ...a, priority: e.target.value as "urgent" | "high" | "medium" | "low" })} aria-label="Priority">
+                    <option value="urgent">Urgent</option>
                     <option value="high">High</option>
                     <option value="medium">Medium</option>
                     <option value="low">Low</option>

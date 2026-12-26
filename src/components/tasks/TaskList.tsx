@@ -16,7 +16,7 @@ export type TaskRow = {
   note: string | null;
   dueAt: string;
   status: TaskStatus;
-  priority: "high" | "medium" | "low";
+  priority: "urgent" | "high" | "medium" | "low";
   category: string | null;
   blocker: string | null;
   recurrence: string | null;
@@ -84,7 +84,7 @@ export function TaskList({
               />
               <div className="min-w-0 flex-1">
                 <p className={cn("text-sm font-medium", !active && "text-muted-foreground line-through")}>
-                  {t.priority === "high" ? <span className="mr-1.5 rounded bg-brand-soft px-1.5 text-[11px] font-semibold no-underline">High</span> : null}
+                  {t.priority === "urgent" || t.priority === "high" ? <span className={cn("mr-1.5 rounded px-1.5 text-[11px] font-semibold no-underline", t.priority === "urgent" ? "bg-destructive text-white" : "bg-brand-soft")}>{t.priority === "urgent" ? "Urgent" : "High"}</span> : null}
                   {t.title}
                 </p>
                 {t.note ? <p className="text-xs text-muted-foreground">{t.note}</p> : null}

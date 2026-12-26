@@ -1,3 +1,5 @@
+import { AnnouncementBanner } from "@/components/team/AnnouncementBanner";
+import { activeFor } from "@/lib/announcements";
 import Link from "next/link";
 import {
   and,
@@ -222,7 +224,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       reason: "high priority",
       title: "High priority",
       hint: "",
-      items: take((l) => l.priority === "high"),
+      items: take((l) => l.priority === "high" || l.priority === "urgent"),
     },
     {
       key: "overdue",
@@ -316,6 +318,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     .map((s) => ({ s, n: pipeline.find((p) => p.key === s.key)?.n ?? 0 }))
     .filter((x) => x.n > 0);
 
+  const notices = await activeFor(db, { id: me.id, teamId: me.teamId ?? null });
   return (
     <>
       <PageHeader
@@ -338,6 +341,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <Link href="/follow-ups">All follow-ups</Link>
         </Button>
       </PageHeader>
+      <AnnouncementBanner items={notices} />
 
       <section
         aria-label="Your numbers"
@@ -551,16 +555,28 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
             )}
           </div>
 
-          {goal?.dailyCallsTarget ? (
-            <div className="rounded-xl border bg-card p-4 shadow-card" aria-label="Today's calls target">
-              <SectionTitle title="Today's calls" />
-              <div className="mt-3 flex items-center gap-4">
-                <ProgressRing value={callStats.today} max={goal.dailyCallsTarget} size={70} label={`${callStats.today} of ${goal.dailyCallsTarget} calls today`} />
-                <p className="text-sm text-muted-foreground">
-                  <b className="text-foreground tabular">{callStats.today}</b> of {goal.dailyCallsTarget} done,{" "}
-                  {Math.max(0, goal.dailyCallsTarget - callStats.today)} to go ({Math.min(100, Math.round((callStats.today / goal.dailyCallsTarget) * 100))}%).
-                </p>
-              </div>
+          {goal && (goal.dailyCallsTarget || goal.dailyFollowUpsTarget || goal.applicationsTarget) ? (
+            <div className="rounded-xl border bg-card p-4 shadow-card" aria-label="Today's targets">
+              <SectionTitle title="Today's targets" />
+              <ul className="mt-3 flex flex-col gap-3">
+                {(
+                  [
+                    ["Calls today", callStats.today, goal.dailyCallsTarget],
+                    ["Follow-ups done today", doneToday, goal.dailyFollowUpsTarget],
+                    ["Applications this month", goal.applications, goal.applicationsTarget],
+                  ] as const
+                )
+                  .filter(([, , t]) => t > 0)
+                  .map(([k, done, t]) => (
+                    <li key={k} className="flex items-center gap-3">
+                      <ProgressRing value={done} max={t} size={48} label={`${done} of ${t} ${k.toLowerCase()}`} />
+                      <p className="text-sm text-muted-foreground">
+                        <span className="block font-medium text-foreground">{k}</span>
+                        <b className="text-foreground tabular">{done}</b> of {t}, {Math.max(0, t - done)} to go ({Math.min(100, Math.round((done / t) * 100))}%)
+                      </p>
+                    </li>
+                  ))}
+              </ul>
             </div>
           ) : null}
           {goal && (goal.admissionsTarget || goal.callsTarget) ? (

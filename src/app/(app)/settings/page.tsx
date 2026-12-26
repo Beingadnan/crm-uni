@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { PageHeader } from "@/components/common/bits";
 import { CourseForm } from "@/components/admin/CourseForm";
-import { CustomFieldsEditor, GeneralForm, ListsForm, PermissionsForm, RuleForm, StageRow, TemplatesEditor } from "@/components/admin/SettingsForms";
+import { BusinessForm, CustomFieldsEditor, GeneralForm, ListsForm, PermissionsForm, RuleForm, StageRow, TemplatesEditor } from "@/components/admin/SettingsForms";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,6 +18,7 @@ export const metadata = { title: "Settings" };
 
 const TABS = [
   ["general", "Distribution and SLA"],
+  ["business", "Business profile"],
   ["stages", "Stages"],
   ["routing", "Routing rules"],
   ["templates", "Templates"],
@@ -40,6 +41,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     body = <GeneralForm cfg={cfg} people={team.map((t) => ({ id: t.id, name: t.name }))} />;
   }
   if (tab === "lists") body = <ListsForm cfg={cfg} />;
+  if (tab === "business") body = <BusinessForm cfg={cfg} />;
   if (tab === "fields") body = <CustomFieldsEditor initial={cfg.customFields} />;
   if (tab === "courses") {
     const list = await db.select().from(courses).orderBy(desc(courses.active), asc(courses.university), asc(courses.name));

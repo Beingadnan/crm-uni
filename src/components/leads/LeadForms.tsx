@@ -184,6 +184,7 @@ export function LogCallForm({
             <Field label="Priority">
               <NativeSelect name="priority" defaultValue="">
                 <option value="">Keep as is</option>
+                <option value="urgent">Urgent</option>
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>

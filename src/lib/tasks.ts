@@ -2,7 +2,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { DB } from "../db/index.ts";
 import { activities, leads, taskComments, tasks, teamMembers, type Task } from "../db/schema.ts";
 import { ActionError, getLeadFor, visibleOwners } from "./leadActions.ts";
-import { notify } from "./notify.ts";
+import { notify, supervisorsOf } from "./notify.ts";
 import { can, type Actor } from "./permissions.ts";
 
 export type TaskInput = {
@@ -11,7 +11,7 @@ export type TaskInput = {
   leadId?: string | null;
   assigneeId: string;
   dueAt: Date;
-  priority?: "high" | "medium" | "low";
+  priority?: "urgent" | "high" | "medium" | "low";
   category?: string | null;
   recurrence?: "daily" | "weekly" | "monthly" | null;
 };
@@ -128,7 +128,7 @@ export async function editTask(
   db: DB,
   a: Actor,
   id: string,
-  patch: { title?: string; note?: string | null; dueAt?: Date; priority?: "high" | "medium" | "low"; assigneeId?: string; category?: string | null },
+  patch: { title?: string; note?: string | null; dueAt?: Date; priority?: "urgent" | "high" | "medium" | "low"; assigneeId?: string; category?: string | null },
   now = new Date(),
 ) {
   const t = await editableTask(db, a, id);
@@ -191,6 +191,19 @@ export async function remindTasks(db: DB, now = new Date()) {
     const [claimed] = await db.update(tasks).set({ remindedAt: now }).where(and(eq(tasks.id, t.id), isNull(tasks.remindedAt))).returning({ id: tasks.id });
     if (!claimed) continue;
     await notify(db, [t.assigneeId], { type: "task", leadId: t.leadId, title: `${t.dueAt <= now ? "Overdue" : "Due soon"}: ${t.title}`, body: lead ? `About ${lead}` : null }, now);
+  }
+  // Still not done 3 hours after the deadline: tell the person who gave it and the team leader, once.
+  const late = await db
+    .select({ t: tasks, who: teamMembers })
+    .from(tasks)
+    .innerJoin(teamMembers, eq(teamMembers.id, tasks.assigneeId))
+    .where(and(inArray(tasks.status, ACTIVE_TASK), isNull(tasks.escalatedAt), lt(tasks.dueAt, new Date(now.getTime() - 3 * 3_600_000)), gte(tasks.dueAt, new Date(now.getTime() - 7 * 86_400_000))));
+  for (const { t, who } of late) {
+    const [claimed] = await db.update(tasks).set({ escalatedAt: now }).where(and(eq(tasks.id, t.id), isNull(tasks.escalatedAt))).returning({ id: tasks.id });
+    if (!claimed) continue;
+    const [leader] = await supervisorsOf(db, who);
+    const tell = [...new Set([t.createdBy, leader].filter((x): x is string => !!x && x !== t.assigneeId))];
+    if (tell.length) await notify(db, tell, { type: "task", leadId: t.leadId, title: `${who.name}'s task is overdue: ${t.title}`, body: `Was due ${new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(t.dueAt)}` }, now);
   }
   return due.length;
 }

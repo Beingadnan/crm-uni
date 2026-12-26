@@ -91,7 +91,12 @@ export default async function Overview({
           count(*) filter (where not s.is_closed and l.next_follow_up_at < now() - interval '15 minutes')::int as overdue,
           count(*) filter (where l.owner_id is null and not s.is_closed)::int as waiting,
           count(*) filter (where not s.is_closed and l.sla_alerted_at is not null and l.attempts = 0)::int as late,
-          count(*) filter (where not s.is_closed and l.next_follow_up_at is not null)::int as pending
+          count(*) filter (where not s.is_closed and l.next_follow_up_at is not null)::int as pending,
+          count(*) filter (where not s.is_closed and l.first_contacted_at is null)::int as uncontacted,
+          count(*) filter (where not s.is_closed and l.status_key in ('interested', 'counselling_scheduled', 'counselling_completed'))::int as interested,
+          count(*) filter (where not s.is_closed and s.is_applied and not s.is_admitted)::int as applying,
+          count(*) filter (where not s.is_closed and exists (select 1 from lead_documents d where d.lead_id = l.id and d.status in ('pending', 'rejected')))::int as docs_pending,
+          count(*) filter (where exists (select 1 from applications a where a.lead_id = l.id and a.status = 'accepted') and not s.is_admitted)::int as offers
         from leads l join statuses s on s.key = l.status_key where true ${sc}`,
       )
       .then(rowsOf<Record<string, number>>),
@@ -285,6 +290,11 @@ export default async function Overview({
               can(me, "leads.assign") || can(me, "team.manage"),
             ],
             ["/import", "Import leads", can(me, "leads.import")],
+            ["/leads?view=overdue", "Overdue follow-ups", true],
+            ["/employees", "Add an employee", can(me, "team.manage")],
+            ["/teams", "Create a team", can(me, "team.manage")],
+            ["/partners", "Add a partner", can(me, "partners.manage")],
+            ["/reports", "Open reports", can(me, "reports.view")],
           ] as const
         )
           .filter(([, , show]) => show)
@@ -342,6 +352,17 @@ export default async function Overview({
         </section>
       ) : null}
 
+      <section aria-label="Students right now" className="flex flex-col gap-2">
+        <h2 className="text-sm font-medium text-muted-foreground">Students right now</h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <Kpi label="Not contacted yet" value={live.uncontacted} icon={PhoneCall} tone={live.uncontacted ? "alert" : undefined} href="/leads?view=uncontacted" />
+          <Kpi label="Interested" value={live.interested} icon={GraduationCap} href="/leads?view=interested" hint={<span>interested or in counselling</span>} />
+          <Kpi label="Applications in progress" value={live.applying} icon={FileCheck2} href="/applications" />
+          <Kpi label="Documents pending" value={live.docs_pending} icon={Inbox} href="/applications" hint={<span>students with a file still to come or redo</span>} />
+          <Kpi label="Offers received" value={live.offers} icon={Wallet} href="/applications?view=accepted" hint={<span>not admitted yet</span>} />
+        </div>
+      </section>
+
       <section
         aria-label="Key numbers"
         className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6"
@@ -386,13 +407,13 @@ export default async function Overview({
         {src ? (
           <Kpi
             label="Cost per admission"
-            value={spend && cur.admitted ? per(spend, cur.admitted) : "–"}
+            value={spend && cur.admitted ? per(spend, cur.admitted) : "N/A"}
             icon={Wallet}
             hint={
               spend ? (
                 <span>
-                  {rupees(spend)} spent,{" "}
-                  {cur.leads ? per(spend, cur.leads) : "–"} per enquiry
+                  {rupees(spend)} spent, {cur.leads ? per(spend, cur.leads) : "N/A"} per enquiry,{" "}
+                  {cur.applied ? per(spend, cur.applied) : "N/A"} per application
                 </span>
               ) : (
                 <Link href="/campaigns" className="underline">

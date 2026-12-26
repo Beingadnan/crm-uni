@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { activities, leads, partnerPayouts, partnerRequests, partners, payments, teamMembers } from "@/db/schema";
+import { activities, leads, partnerRequests, partners, payments, teamMembers } from "@/db/schema";
 import { answerPartnerRequest, createPartnerRequest, decideCommission, notifyPartnerTeam, PAYMENT_METHODS, recordPartnerPayment } from "@/lib/commission";
 import { notify } from "@/lib/notify";
 import { intakeLead } from "@/lib/intake";

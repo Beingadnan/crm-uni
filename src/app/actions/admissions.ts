@@ -266,7 +266,7 @@ const condSchema = z.object({
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("notify"), to: z.enum(["owner", "supervisors", "finance", "admins", "admissions", "member"]), memberId: z.string().optional(), message: z.string().max(200) }),
   z.object({ type: z.literal("follow_up"), inHours: z.coerce.number().min(0).max(24 * 60), note: z.string().max(300).optional() }),
-  z.object({ type: z.literal("set_priority"), priority: z.enum(["high", "medium", "low"]) }),
+  z.object({ type: z.literal("set_priority"), priority: z.enum(["urgent", "high", "medium", "low"]) }),
   z.object({ type: z.literal("change_stage"), stageKey: z.string().max(60) }),
   z.object({ type: z.literal("reassign"), memberId: z.string().optional() }),
   z.object({ type: z.literal("add_note"), text: z.string().min(1).max(1000) }),

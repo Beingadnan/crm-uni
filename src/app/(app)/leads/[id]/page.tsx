@@ -19,7 +19,7 @@ import { LeadPartnerForm, PaymentForm } from "@/components/partners/PartnerForms
 import { rupees } from "@/lib/server/analytics";
 import { fmtAgo, fmtWhen, formatPhoneSafe } from "@/lib/format";
 import { ActionError, getLeadFor, visibleOwners } from "@/lib/leadActions";
-import { can, ROLE_LABEL } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { requireMember } from "@/lib/server/session";
 import { getSettings } from "@/lib/settings";
 import { scoreLead, showsHeat } from "@/lib/score";
@@ -147,8 +147,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <StagePill stageKey={st.key} label={st.label} tone={st.tone} />
                   {lead.priority !== "medium" ? (
-                    <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", lead.priority === "high" ? "bg-brand-soft" : "bg-muted text-muted-foreground")}>
-                      {lead.priority === "high" ? "High priority" : "Low priority"}
+                    <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", lead.priority === "urgent" ? "bg-destructive text-white" : lead.priority === "high" ? "bg-brand-soft" : "bg-muted text-muted-foreground")}>
+                      {lead.priority === "urgent" ? "Urgent" : lead.priority === "high" ? "High priority" : "Low priority"}
                     </span>
                   ) : null}
                   {lead.enquiryCount > 1 ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs">Enquired {lead.enquiryCount}×</span> : null}

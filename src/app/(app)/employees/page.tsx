@@ -20,9 +20,16 @@ export default async function Employees() {
   const [people, ts, open] = await Promise.all([
     db.select().from(teamMembers).where(and(ne(teamMembers.role, "partner"), isNull(teamMembers.deletedAt))).orderBy(asc(teamMembers.name)),
     db.select().from(teams).orderBy(asc(teams.name)),
-    db.execute(sql`select owner_id, count(*)::int as n from leads l join statuses s on s.key = l.status_key where not s.is_closed and owner_id is not null group by 1`),
+    db.execute(sql`
+      select m.id as owner_id,
+        (select count(*) from leads l join statuses s on s.key = l.status_key where l.owner_id = m.id and not s.is_closed)::int as n,
+        (select count(*) from leads l join statuses s on s.key = l.status_key where l.owner_id = m.id and not s.is_closed and l.next_follow_up_at < now() + interval '1 day')::int as due,
+        (select count(*) from activities a where a.actor_id = m.id and a.type = 'call' and a.created_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')::int as calls,
+        (select count(*) from leads l join statuses s on s.key = l.status_key where l.owner_id = m.id and s.is_admitted and l.stage_changed_at >= date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')::int as admitted
+      from team_members m where m.deleted_at is null and m.role <> 'partner'`),
   ]);
-  const openBy = new Map((open as unknown as { rows: { owner_id: string; n: number }[] }).rows.map((r) => [r.owner_id, r.n]));
+  const stat = new Map((open as unknown as { rows: { owner_id: string; n: number; due: number; calls: number; admitted: number }[] }).rows.map((r) => [r.owner_id, r]));
+  const openBy = new Map([...stat].map(([k, v]) => [k, v.n]));
   const teamName = new Map(ts.map((t) => [t.id, t.name]));
   const today = istDate(new Date());
   const teamOpts = ts.map((t) => ({ id: t.id, name: t.name }));
@@ -51,6 +58,9 @@ export default async function Employees() {
               <TableHead>Shift</TableHead>
               <TableHead className="text-right">Daily limit</TableHead>
               <TableHead className="text-right">Open leads</TableHead>
+              <TableHead className="text-right">Follow-ups due</TableHead>
+              <TableHead className="text-right">Calls today</TableHead>
+              <TableHead className="text-right">Admissions this month</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>
                 <span className="sr-only">Edit</span>
@@ -78,6 +88,9 @@ export default async function Employees() {
                   </TableCell>
                   <TableCell className="text-right tabular">{p.receivesLeads ? p.dailyCap : "–"}</TableCell>
                   <TableCell className="text-right tabular">{openBy.get(p.id) ?? 0}</TableCell>
+                  <TableCell className="text-right tabular">{stat.get(p.id)?.due ?? 0}</TableCell>
+                  <TableCell className="text-right tabular">{stat.get(p.id)?.calls ?? 0}</TableCell>
+                  <TableCell className="text-right tabular">{stat.get(p.id)?.admitted ?? 0}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {!p.active ? <Badge variant="outline">Disabled</Badge> : null}

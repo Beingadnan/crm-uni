@@ -61,7 +61,7 @@ export function fillTemplate(t: string, v: Record<string, string | null | undefi
   return t.replace(/\{(\w+)\}/g, (_, k: string) => v[k] || (k === "course" ? "an online degree" : ""));
 }
 
-export const PRIORITY_LABEL = { high: "High", medium: "Medium", low: "Low" } as const;
+export const PRIORITY_LABEL = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" } as const;
 
 export function formatPhoneSafe(p: string | null | undefined) {
   return p ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : "";

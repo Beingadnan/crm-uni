@@ -29,7 +29,10 @@ export function TaskDialog({
   defaultAssignee,
   trigger,
   teams = [],
+  initialTitle,
 }: {
+  /** Opens the dialog straight away with this title (e.g. from an announcement). */
+  initialTitle?: string;
   leadId?: string;
   leadName?: string;
   people: { id: string; name: string }[];
@@ -39,9 +42,9 @@ export function TaskDialog({
   /** Teams this person may give a task to all at once. */
   teams?: { id: string; name: string }[];
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!initialTitle);
   const [pending, start] = useTransition();
-  const [form, setForm] = useState({ title: "", note: "", assigneeId: defaultAssignee ?? meId, due: istAtLocal(1, 11), priority: "medium", category: "", recurrence: "" });
+  const [form, setForm] = useState({ title: initialTitle ?? "", note: "", assigneeId: defaultAssignee ?? meId, due: istAtLocal(1, 11), priority: "medium", category: "", recurrence: "" });
   const pickTemplate = (name: string) => {
     const t = TEMPLATES.find((x) => x.title === name);
     if (t) setForm((f) => ({ ...f, title: t.title, category: t.category, note: t.note }));
@@ -126,6 +129,7 @@ export function TaskDialog({
             </Field>
             <Field label="Priority">
               <NativeSelect value={form.priority} onChange={set("priority")}>
+                <option value="urgent">Urgent</option>
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>

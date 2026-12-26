@@ -20,6 +20,7 @@ import {
   getLeadFor,
   logCall,
   assertNotDoubleSave,
+  planTeamAssign,
   logWhatsApp,
   reassign,
   setFollowUp,
@@ -49,7 +50,7 @@ export async function logCallAction(_: ActionState, f: FormData): Promise<Action
     const outcome = z.enum(outcomeEnum.enumValues).safeParse(str(f, "outcome"));
     if (!outcome.success) throw new ActionError("Pick how the call went");
     const leadId = str(f, "leadId");
-    const priority = z.enum(["high", "medium", "low"]).safeParse(str(f, "priority"));
+    const priority = z.enum(["urgent", "high", "medium", "low"]).safeParse(str(f, "priority"));
     const mins = Number(str(f, "durationMin"));
     await assertNotDoubleSave(db, me, leadId, outcome.data, str(f, "note"));
     const r = await logCall(
@@ -140,7 +141,7 @@ const editSchema = z.object({
   language: z.string().max(40),
   qualification: z.string().max(120),
   intake: z.string().max(60),
-  priority: z.enum(["high", "medium", "low"]),
+  priority: z.enum(["urgent", "high", "medium", "low"]),
   campus: z.string().max(80),
   parentName: z.string().max(120),
   parentRelation: z.string().max(40),
@@ -276,12 +277,37 @@ export async function reassignAction(_: ActionState, f: FormData): Promise<Actio
     if (!list.length) throw new ActionError("Tick at least one lead");
     if (!to) throw new ActionError("Pick who gets them");
     const why = str(f, "reason").trim().slice(0, 200) || null;
+    if (to.startsWith("team:")) {
+      // A whole team: spread by workload, never to inactive people or people not taking leads.
+      const teamId = to.slice(5);
+      if (!/^[0-9a-f-]{36}$/i.test(teamId)) throw new ActionError("Pick a team");
+      const { plan, people } = await planTeamAssign(db, me, list, teamId);
+      if (!people.length) throw new ActionError("No one in that team can take leads right now");
+      let moved = 0;
+      const cfg = await getSettings(db);
+      for (const [pid, leadsFor] of plan) if (leadsFor.length) moved += await reassign(db, me, leadsFor, pid, cfg, new Date(), why ?? "Given to the team");
+      await audit(db, me, "reassign_team", "lead", null, { ids: list, team: teamId, moved });
+      revalidatePath("/leads");
+      return `${moved} lead${moved === 1 ? "" : "s"} shared across ${people.filter((p) => p.gets).length} people`;
+    }
     const n = await reassign(db, me, list, to === "auto" ? "auto" : to, await getSettings(db), new Date(), why);
     await audit(db, me, "reassign", "lead", null, { ids: list, to, moved: n });
     revalidatePath("/leads");
     list.forEach((id) => revalidatePath(`/leads/${id}`));
     return `${n} lead${n === 1 ? "" : "s"} moved`;
   });
+}
+
+/** What a team assignment would do, before it is done. */
+export async function previewTeamAssignAction(leadIds: string[], teamId: string) {
+  const { me, db } = await requireMember();
+  if (!Array.isArray(leadIds) || !leadIds.every((x) => typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x)) || !/^[0-9a-f-]{36}$/i.test(teamId)) return { error: "Pick leads and a team" };
+  try {
+    const r = await planTeamAssign(db, me, leadIds.slice(0, 500), teamId);
+    return { people: r.people.map((p) => ({ name: p.name, open: p.open, gets: p.gets })), excluded: r.excluded };
+  } catch (e) {
+    return { error: e instanceof ActionError ? e.message : "Could not plan it" };
+  }
 }
 
 export async function bulkStageAction(_: ActionState, f: FormData): Promise<ActionState> {
@@ -306,7 +332,7 @@ export async function bulkPriorityAction(_: ActionState, f: FormData): Promise<A
   return run(async () => {
     if (!can(me, "leads.edit")) throw new ActionError("Your role can't edit leads");
     const list = ids(f);
-    const p = z.enum(["high", "medium", "low"]).safeParse(str(f, "priority"));
+    const p = z.enum(["urgent", "high", "medium", "low"]).safeParse(str(f, "priority"));
     if (!list.length) throw new ActionError("Tick at least one lead");
     if (!p.success) throw new ActionError("Pick a priority");
     const scope = await leadScope(db, me);

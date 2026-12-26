@@ -57,6 +57,13 @@
       "when": 1798044069964,
       "tag": "0007_modules_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798271471050,
+      "tag": "0008_module_gaps",
+      "breakpoints": true
     }
   ]
 }

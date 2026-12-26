@@ -34,8 +34,6 @@ export default async function Help({ searchParams }: { searchParams: Promise<{ v
     .orderBy(desc(helpRequests.urgent), desc(helpRequests.createdAt))
     .limit(200);
   const teamName = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams)).map((t) => [t.id, t.name]));
-  const responderIds = [...new Set(rows.map((x) => x.r.respondedBy).filter(Boolean) as string[])];
-  const responders = new Map(responderIds.length ? (await db.select({ id: teamMembers.id, name: teamMembers.name }).from(teamMembers).where(inArray(teamMembers.id, responderIds))).map((m) => [m.id, m.name]) : []);
 
   return (
     <>

@@ -24,7 +24,7 @@ export function monthLabel(month: string) {
   return new Date(from.getTime() + IST_MS).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-export type Progress = { memberId: string; admissionsTarget: number; callsTarget: number; dailyCallsTarget: number; admissions: number; calls: number };
+export type Progress = { memberId: string; admissionsTarget: number; callsTarget: number; dailyCallsTarget: number; dailyFollowUpsTarget: number; applicationsTarget: number; admissions: number; calls: number; applications: number };
 
 /**
  * Targets and what was achieved for each person in a month. Admissions count the person's students who
@@ -39,26 +39,27 @@ export async function monthProgress(db: DB, month: string, memberIds: string[]):
     select m.id,
       (select count(*) from leads l join statuses s on s.key = l.status_key
         where l.owner_id = m.id and s.is_admitted and l.stage_changed_at >= ${from} and l.stage_changed_at < ${to})::int as admissions,
-      (select count(*) from activities a where a.actor_id = m.id and a.type = 'call' and a.created_at >= ${from} and a.created_at < ${to})::int as calls
+      (select count(*) from activities a where a.actor_id = m.id and a.type = 'call' and a.created_at >= ${from} and a.created_at < ${to})::int as calls,
+      (select count(*) from applications x join leads l on l.id = x.lead_id where l.owner_id = m.id and x.created_at >= ${from} and x.created_at < ${to})::int as applications
     from team_members m where m.id in (${ids})`);
-  const done = new Map((res as unknown as { rows: { id: string; admissions: number; calls: number }[] }).rows.map((r) => [r.id, r]));
+  const done = new Map((res as unknown as { rows: { id: string; admissions: number; calls: number; applications: number }[] }).rows.map((r) => [r.id, r]));
   return memberIds.map((id) => {
     const t = set.find((x) => x.memberId === id);
     const d = done.get(id);
-    return { memberId: id, admissionsTarget: t?.admissions ?? 0, callsTarget: t?.calls ?? 0, dailyCallsTarget: t?.dailyCalls ?? 0, admissions: d?.admissions ?? 0, calls: d?.calls ?? 0 };
+    return { memberId: id, admissionsTarget: t?.admissions ?? 0, callsTarget: t?.calls ?? 0, dailyCallsTarget: t?.dailyCalls ?? 0, dailyFollowUpsTarget: t?.dailyFollowUps ?? 0, applicationsTarget: t?.applications ?? 0, admissions: d?.admissions ?? 0, calls: d?.calls ?? 0, applications: d?.applications ?? 0 };
   });
 }
 
 /** Saves one person's targets for a month; zero for both removes them. */
-export async function saveTarget(db: DB, memberId: string, month: string, admissions: number, calls: number, now = new Date(), dailyCalls = 0) {
-  if (!admissions && !calls && !dailyCalls) {
+export async function saveTarget(db: DB, memberId: string, month: string, admissions: number, calls: number, now = new Date(), dailyCalls = 0, dailyFollowUps = 0, applications = 0) {
+  if (!admissions && !calls && !dailyCalls && !dailyFollowUps && !applications) {
     await db.delete(targets).where(and(eq(targets.memberId, memberId), eq(targets.month, month)));
     return;
   }
   await db
     .insert(targets)
-    .values({ memberId, month, admissions, calls, dailyCalls, updatedAt: now })
-    .onConflictDoUpdate({ target: [targets.memberId, targets.month], set: { admissions, calls, dailyCalls, updatedAt: now } });
+    .values({ memberId, month, admissions, calls, dailyCalls, dailyFollowUps, applications, updatedAt: now })
+    .onConflictDoUpdate({ target: [targets.memberId, targets.month], set: { admissions, calls, dailyCalls, dailyFollowUps, applications, updatedAt: now } });
 }
 
 /** 0–100 for a progress ring; no target shows as nothing to track. */

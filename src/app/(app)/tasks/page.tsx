@@ -23,10 +23,11 @@ const VIEWS = [
   ["upcoming", "Upcoming"],
   ["overdue", "Overdue"],
   ["stuck", "Waiting or blocked"],
+  ["week", "This week"],
   ["done", "Done (7 days)"],
 ] as const;
 
-export default async function Tasks({ searchParams }: { searchParams: Promise<{ view?: string; who?: string }> }) {
+export default async function Tasks({ searchParams }: { searchParams: Promise<{ view?: string; who?: string; new?: string; q?: string }> }) {
   const { me, db } = await requireMember();
   const sp = await searchParams;
   const view = VIEWS.some(([k]) => k === sp.view) ? sp.view! : "today";
@@ -50,7 +51,15 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
             : view === "stuck"
               ? inArray(tasks.status, ["waiting", "blocked"])
               : active;
-  const rows = await taskRows(db, me, and(status, who === "me" ? eq(tasks.assigneeId, me.id) : and(people, ne(tasks.status, "cancelled"))));
+  const allRows = await taskRows(db, me, and(view === "week" ? and(active, lt(tasks.dueAt, istAt(now, 24 * 60, 7))) : status, who === "me" ? eq(tasks.assigneeId, me.id) : and(people, ne(tasks.status, "cancelled"))));
+  // Search by task number, title, student or person.
+  const term = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
+  const rows = term ? allRows.filter((t) => `t-${t.ref}` === term.replace(/\s/g, "") || String(t.ref) === term || t.title.toLowerCase().includes(term) || (t.leadName ?? "").toLowerCase().includes(term) || (t.assignee ?? "").toLowerCase().includes(term)) : allRows;
+  // Week planner: the next 7 days, one group per day (overdue first).
+  const dayKey = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const todayKey = dayKey(now.toISOString());
+  const weekDays = view === "week" ? [...new Set(rows.map((t) => (dayKey(t.dueAt) < todayKey ? "overdue" : dayKey(t.dueAt))))].sort((a, b) => (a === "overdue" ? -1 : b === "overdue" ? 1 : a.localeCompare(b))) : [];
+  const dayLabel = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" });
   const q = (o: Record<string, string>) => `/tasks?${new URLSearchParams({ view, who, ...o })}`;
   const taskPeople = await taskPeopleFor(db, me);
   const scopeWho = who === "me" ? eq(tasks.assigneeId, me.id) : people;
@@ -75,6 +84,7 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
           people={taskPeople}
           meId={me.id}
           teams={giveTeams.map((t) => ({ id: t.id, name: t.name }))}
+          initialTitle={sp.new ? String(sp.new).slice(0, 120) : undefined}
           trigger={
             <Button size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90">
               New task
@@ -111,9 +121,28 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
           </nav>
         ) : null}
       </div>
+      <form method="get" className="flex gap-2">
+        <input type="hidden" name="view" value={view} />
+        <input type="hidden" name="who" value={who} />
+        <input name="q" defaultValue={sp.q ?? ""} placeholder="Search task number, title, student or person" className="h-9 min-w-60 flex-1 rounded-md border bg-card px-3 text-sm" aria-label="Search tasks" />
+        <button className="h-9 rounded-md border bg-card px-4 text-sm font-medium hover:bg-accent">Search</button>
+      </form>
+      {view === "week" ? (
+        weekDays.length ? (
+          weekDays.map((d) => (
+            <section key={d} className="rounded-2xl border bg-card px-4 pt-3 shadow-card" aria-label={d}>
+              <h2 className={cn("text-sm font-semibold", d === "overdue" && "text-destructive")}>{d === "overdue" ? "Overdue" : d === todayKey ? "Today" : dayLabel.format(new Date(`${d}T00:00:00Z`))}</h2>
+              <TaskList rows={rows.filter((t) => (d === "overdue" ? dayKey(t.dueAt) < todayKey : dayKey(t.dueAt) === d))} people={manager ? taskPeople : []} showAssignee={who === "team"} empty="" />
+            </section>
+          ))
+        ) : (
+          <p className="rounded-2xl border bg-card p-6 text-center text-sm text-muted-foreground">Nothing due in the next 7 days.</p>
+        )
+      ) : (
       <section className="rounded-2xl border bg-card px-4 shadow-card">
         <TaskList rows={rows} people={manager ? taskPeople : []} showAssignee={who === "team"} empty={view === "stuck" ? "Nothing waiting or blocked." : view === "done" ? "Nothing finished in the last 7 days." : view === "overdue" ? "Nothing overdue." : view === "today" ? "Nothing due today." : "No tasks. Add one with New task."} />
       </section>
+      )}
     </>
   );
 }
