@@ -256,6 +256,10 @@ async function repeatEnquiry(
 
   const [st] = await tx.select().from(statuses).where(eq(statuses.key, lead.statusKey));
   const reopen = !!st?.isClosed && !st.isAdmitted && ctx.cfg.reEnquiry.reopenClosed;
+  // Asked about something different this time (another university, course or session): the saved
+  // details stay as the counsellor set them, and the new interest is written on the timeline.
+  const changed = (["course", "university", "intake"] as const).filter((k) => v[k] && lead[k] && v[k]!.trim().toLowerCase() !== lead[k]!.trim().toLowerCase());
+  const nowAsking = changed.length ? ` Now asking about ${changed.map((k) => v[k]).join(", ")} (saved: ${changed.map((k) => lead[k]).join(", ")}).` : "";
 
   const [owner] = lead.ownerId
     ? await tx.select().from(teamMembers).where(eq(teamMembers.id, lead.ownerId))
@@ -282,8 +286,14 @@ async function repeatEnquiry(
     leadId: lead.id,
     actorId: ctx.actorId ?? null,
     type: "re_enquiry",
-    body: `Enquired again: ${sourceLine(ctx.source, v.campaign, v.adName, v.page)}${reopen ? `. Reopened from "${st?.label}".` : ""}`,
-    meta: { source: ctx.source, campaign: v.campaign, reopened: reopen, enquiry: updated.enquiryCount },
+    body: `Enquired again: ${sourceLine(ctx.source, v.campaign, v.adName, v.page)}${reopen ? `. Reopened from "${st?.label}".` : ""}${nowAsking}`,
+    meta: {
+      source: ctx.source,
+      campaign: v.campaign,
+      reopened: reopen,
+      enquiry: updated.enquiryCount,
+      ...(changed.length ? { asked: Object.fromEntries(changed.map((k) => [k, v[k]])) } : {}),
+    },
     createdAt: now,
   });
   if (v.notes) {
@@ -296,7 +306,7 @@ async function repeatEnquiry(
       leadId: lead.id,
       title: `${lead.name} enquired again`,
       // No source here: where leads come from is for the owner only.
-      body: reopen ? `Reopened from ${st?.label}` : lead.course || null,
+      body: reopen ? `Reopened from ${st?.label}` : changed.length ? `Now asking about ${changed.map((k) => v[k]).join(", ")}` : lead.course || null,
     }, now);
   }
   let ownerId = lead.ownerId;

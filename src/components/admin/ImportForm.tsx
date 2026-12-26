@@ -21,6 +21,7 @@ const FIELDS = [
   ["course", "Course", ["course", "programme", "program", "course name"]],
   ["university", "University", ["university"]],
   ["intake", "Admission session", ["intake", "session", "start", "admission session"]],
+  ["source", "Source", ["source", "lead source", "lead_source", "platform", "channel", "utm_source"]],
   ["campaign", "Campaign", ["campaign", "campaign name", "campaign_name"]],
   ["adset", "Ad set", ["ad set", "adset", "adset_name", "ad set name"]],
   ["ad", "Ad", ["ad", "ad name", "ad_name"]],
@@ -110,14 +111,14 @@ export function ImportForm({
         <CardContent className="flex flex-col gap-2">
           <p className="text-sm text-muted-foreground">
             Excel (.xlsx) or CSV, first sheet only. From Google Sheets: File, Download, .xlsx or CSV. Up to 5,000 rows at a time. Each row needs a mobile number or an email.
-            Students already in the CRM are matched by mobile or email, not added twice. Next you choose who gets them: shared out automatically among signed-in counsellors (they wait in Unassigned if nobody is signed in), the Counsellor column in the file, or one person.
+            Students already in the CRM are matched by mobile or email, not added twice. A Source column (Facebook, Google, Website, Walk-in, Referral…) sets where each student came from. Next you choose who gets them: shared out automatically among signed-in counsellors (they wait in Unassigned if nobody is signed in), the Counsellor column in the file, or one person.
           </p>
           <button
             type="button"
             className="w-fit text-sm font-medium underline underline-offset-2"
             onClick={() => {
               // Column names the importer recognises, so a filled-in copy maps itself.
-              const csv = "Name,Mobile,Email,City,Course,University,Admission session,Counsellor,Notes\n";
+              const csv = "Name,Mobile,Email,City,Course,University,Admission session,Source,Counsellor,Notes\n";
               const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
               const a = document.createElement("a");
               a.href = url;
@@ -154,7 +155,7 @@ export function ImportForm({
               ))}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Source for these leads">
+              <Field label="Source" hint="used for rows with no Source in the file">
                 <NativeSelect value={source} onChange={(e) => setSource(e.target.value)}>
                   {sources.map(([k, l]) => (
                     <option key={k} value={k}>

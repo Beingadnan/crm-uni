@@ -1,4 +1,5 @@
 "use server";
+import { sourceFromText } from "@/lib/sources";
 
 import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
@@ -389,6 +390,9 @@ export async function importLeadsAction(input: { filename: string; rows: Record<
     }
     const answers: Record<string, string> = {};
     if (r.received) answers.received_originally = r.received.slice(0, 40);
+    // The file's own Source column sets the source ("Sudhankar WhatsApp Lead" → WhatsApp); the exact
+    // words are kept as the source detail, so who or what sent the lead is not lost.
+    const rowSource = sourceFromText(r.source);
     try {
       const res = await intakeLead(
         db,
@@ -411,10 +415,11 @@ export async function importLeadsAction(input: { filename: string; rows: Record<
           parentName: r.parentName,
           parentPhone: r.parentPhone,
           parentRelation: r.parentRelation,
+          sourceDetail: r.source?.trim().slice(0, 120) || undefined,
           custom: Object.fromEntries(cfg.customFields.filter((c) => r[`custom_${c.key}`]).map((c) => [c.key, r[`custom_${c.key}`].slice(0, 300)])),
           answers,
         },
-        { source: source.success ? source.data : "import", cfg, actorId: me.id, ownerId, statusKey: statusKey ?? null },
+        { source: rowSource ?? (source.success ? source.data : "import"), cfg, actorId: me.id, ownerId, statusKey: statusKey ?? null },
       );
       if (res.result === "created") created++;
       else if (res.result === "repeat") repeats++;
