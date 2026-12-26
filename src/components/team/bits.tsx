@@ -18,7 +18,7 @@ export function PresencePill({ state, mins, className }: { state: Presence; mins
             ? `Not started (${fmtMins(mins)} into shift)`
             : "Not started"
           : state === "signed_out"
-            ? `Not signed in, no leads${mins ? ` (${fmtMins(mins)} into shift)` : ""}`
+            ? "Not signed in"
             : state === "break" || state === "meeting"
             ? `${PRESENCE_LABEL[state]}${mins ? `, ${fmtMins(mins)}` : ""}`
             : PRESENCE_LABEL[state];

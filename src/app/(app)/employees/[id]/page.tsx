@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, isNull, lt, sql, inArray } from "drizzle-orm";
 import {
   ArrowLeft,
   ChevronLeft,
+  Users,
   ChevronRight,
   FileText,
   NotebookPen,
@@ -13,6 +14,9 @@ import {
   StepForward,
 } from "lucide-react";
 import { PageHeader } from "@/components/common/bits";
+import { Button } from "@/components/ui/button";
+import { isSignedIn } from "@/lib/presence";
+import { monthKey, monthProgress } from "@/lib/targets";
 import { PersonAvatar, SectionTitle } from "@/components/common/visual";
 import { FlagList, HourBars, PresencePill, talk } from "@/components/team/bits";
 import { activities, leads, statuses, tasks, teamMembers } from "@/db/schema";
@@ -159,6 +163,14 @@ export default async function EmployeeDay({
   const taskPeople = await taskPeopleFor(db, me);
   const canGive = taskPeople.some((x) => x.id === p.id);
   const nav = (d: Date) => `/employees/${p.id}?day=${istDate(d)}`;
+  const [month] = await monthProgress(db, monthKey(now), [p.id]);
+  const [{ open: openLeads }] = (
+    (await db.execute(sql`select count(*)::int as open from leads l join statuses s on s.key = l.status_key where l.owner_id = ${p.id}::uuid and not s.is_closed`)) as unknown as {
+      rows: { open: number }[];
+    }
+  ).rows;
+  const signedAt = p.signedInAt && isSignedIn(p, now) ? timeFmt.format(p.signedInAt) : null;
+  const takesLeads = p.receivesLeads && p.role !== "super_admin" && p.role !== "admin";
   const startHour = Math.floor(hhmm(p.workStart) / 60);
   const endHour = Math.max(startHour + 1, Math.ceil(hhmm(p.workEnd) / 60));
 
@@ -202,173 +214,152 @@ export default async function EmployeeDay({
         </div>
       </PageHeader>
 
-      <section
-        className="grid gap-4 rounded-2xl border bg-card p-4 shadow-card lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
-        aria-label="Summary"
-      >
-        <div className="flex flex-col gap-3">
+      <section aria-label="Status" className="flex flex-col gap-4 rounded-2xl border bg-card p-4 shadow-card sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <PersonAvatar name={p.name} size={44} />
+            <PersonAvatar name={p.name} size={48} />
             <div className="flex flex-col gap-1">
-              {pr ? <PresencePill state={pr.state} mins={pr.mins} /> : null}
-              <p className="text-xs text-muted-foreground">
-                {s.firstAt
-                  ? `First activity ${timeFmt.format(s.firstAt)}, last ${timeFmt.format(s.lastAt!)}`
-                  : "Nothing logged this day"}
+              {pr ? <PresencePill state={pr.state} mins={pr.mins} className="self-start" /> : null}
+              <p className="text-sm text-muted-foreground">
+                {isToday && takesLeads ? (signedAt ? `Signed in at ${signedAt}. ` : "Not signed in today, so no new leads. ") : ""}
+                {s.firstAt ? `First activity ${timeFmt.format(s.firstAt)}, last ${timeFmt.format(s.lastAt!)}.` : "Nothing logged this day."}
               </p>
             </div>
           </div>
-          <dl className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6 lg:grid-cols-3">
-            {[
-              ["Calls", s.calls],
-              ["Answered", s.spoke],
-              ["Talk time", s.talkSec ? talk(s.talkSec) : "–"],
-              ["Students", s.leadsTouched],
-              ["WhatsApp", s.whatsapp],
-              ["Admissions", s.admissions],
-            ].map(([k, v]) => (
-              <div
-                key={k as string}
-                className="rounded-lg bg-muted/60 px-1 py-2"
-              >
-                <dt className="text-[11px] text-muted-foreground">{k}</dt>
-                <dd className="font-semibold tabular">{v}</dd>
-              </div>
-            ))}
-          </dl>
-          <FlagList flags={flags} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <p className="text-sm font-medium">Calls by hour</p>
-          <HourBars s={s} startHour={startHour} endHour={endHour} height={80} />
-          <div className="flex justify-between text-[11px] text-muted-foreground tabular">
-            <span>{p.workStart}</span>
-            <span>{p.workEnd}</span>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/leads?view=open&owner=${p.id}`}>
+                <Users /> Their students ({openLeads})
+              </Link>
+            </Button>
+            {canGive ? <TaskDialog people={taskPeople} meId={me.id} defaultAssignee={p.id} /> : null}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Longest stretch with nothing logged during the shift (breaks and
-            meetings left out):{" "}
-            <b className="text-foreground">{s.longestGapMin} min</b>. Most calls
-            inside 5 minutes: <b className="text-foreground">{s.burst}</b>.
-            Break: <b className="text-foreground">{s.breakMin} min</b>,
-            meetings: <b className="text-foreground">{s.meetingMin} min</b>.
-          </p>
         </div>
+        <dl className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          {(
+            [
+              ["Calls", month?.dailyCallsTarget ? `${s.calls}/${month.dailyCallsTarget}` : s.calls],
+              ["Answered", s.spoke],
+              ["Students worked", s.leadsTouched],
+              ["WhatsApp", s.whatsapp],
+              ["Talk time", s.talkSec ? talk(s.talkSec) : "–"],
+              ["Admissions", s.admissions],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k} className="rounded-xl bg-muted/60 px-2 py-2.5 text-center">
+              <dt className="text-xs text-muted-foreground">{k}</dt>
+              <dd className="text-lg font-semibold tabular">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {flags.length ? (
+          <div className="rounded-xl border border-destructive/30 bg-danger-soft/40 p-3">
+            <p className="mb-1.5 text-sm font-medium">Worth a look</p>
+            <FlagList flags={flags} />
+          </div>
+        ) : null}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <section
-          className="rounded-2xl border bg-card p-4 shadow-card"
-          aria-label="What they did"
-        >
-          <SectionTitle title="What they did" count={log.length} />
-          {log.length ? (
-            <ol className="mt-3 flex flex-col">
-              {log.map(({ a, name }) => {
-                const k = KIND[a.type] ?? {
-                  icon: FileText,
-                  label: a.type.replace(/_/g, " "),
-                };
-                const Icon = k.icon;
-                return (
-                  <li
-                    key={a.id}
-                    className="grid grid-cols-[4.5rem_1.5rem_minmax(0,1fr)] items-start gap-2 border-b py-2 text-sm last:border-0"
-                  >
-                    <span className="text-xs text-muted-foreground tabular">
-                      {timeFmt.format(a.createdAt)}
-                    </span>
-                    <Icon
-                      className="mt-0.5 size-4 text-muted-foreground"
-                      aria-label={k.label}
-                    />
-                    <div className="min-w-0">
-                      <p>
-                        <Link
-                          href={`/leads/${a.leadId}`}
-                          className="font-medium hover:underline"
-                        >
-                          {name}
-                        </Link>{" "}
-                        <span className="text-muted-foreground">
-                          {a.type === "call" && a.outcome
-                            ? `call, ${OUTCOME_LABEL[a.outcome].toLowerCase()}`
-                            : k.label.toLowerCase()}
-                          {a.type === "call" &&
-                          (a.meta as { durationSec?: number } | null)
-                            ?.durationSec
-                            ? `, ${Math.round((a.meta as { durationSec: number }).durationSec / 60)} min`
-                            : ""}
-                        </span>
-                      </p>
-                      {a.body && a.type !== "status_change" ? (
-                        <p className="line-clamp-2 text-xs text-muted-foreground">
-                          {a.body}
-                        </p>
-                      ) : null}
-                      {a.type === "status_change" && a.body ? (
-                        <p className="text-xs text-muted-foreground">
-                          {a.body}
-                        </p>
-                      ) : null}
-                      {a.type === "call" &&
-                      a.outcome === "spoke" &&
-                      !a.body?.trim() ? (
-                        <p className="text-xs text-warning">No note saved</p>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          ) : (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Nothing logged on this day.
-            </p>
-          )}
-        </section>
-
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="flex flex-col gap-6">
-          <section
-            className="rounded-2xl border bg-card p-4 shadow-card"
-            aria-label="Open tasks"
-          >
-            <SectionTitle title="Open tasks" count={openTasks.length}>
-              {canGive ? (
-                <TaskDialog
-                  people={taskPeople}
-                  meId={me.id}
-                  defaultAssignee={p.id}
-                />
+          {month && (month.admissionsTarget || month.callsTarget) ? (
+            <section className="rounded-2xl border bg-card p-4 shadow-card" aria-label="This month">
+              <SectionTitle title="This month's targets" />
+              <ul className="mt-3 flex flex-col gap-3 text-sm">
+                {(
+                  [
+                    ["Admissions", month.admissions, month.admissionsTarget],
+                    ["Calls", month.calls, month.callsTarget],
+                    ["Applications", month.applications, month.applicationsTarget],
+                  ] as const
+                )
+                  .filter(([, , goal]) => goal > 0)
+                  .map(([k, done, goal]) => (
+                    <li key={k}>
+                      <span className="flex justify-between">
+                        <span>{k}</span>
+                        <span className="tabular">
+                          <b>{done}</b> of {goal}
+                        </span>
+                      </span>
+                      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-muted">
+                        <span className="block h-full rounded-full bg-brand" style={{ width: `${Math.min(100, Math.round((done / goal) * 100))}%` }} />
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ) : null}
+          <section className="rounded-2xl border bg-card p-4 shadow-card" aria-label="Overdue now">
+            <SectionTitle title="Follow-ups overdue" count={s.overdueNow}>
+              {s.overdueNow ? (
+                <Link href={`/leads?view=overdue&owner=${p.id}`} className="text-xs font-medium text-primary hover:underline">
+                  See all
+                </Link>
               ) : null}
             </SectionTitle>
+            <StudentList rows={overdue.map((r) => ({ ...r, hint: r.at ? `due ${fmtAgo(r.at)}` : "" }))} empty="No overdue follow-ups." />
+          </section>
+          <section className="rounded-2xl border bg-card p-4 shadow-card" aria-label="New, not called">
+            <SectionTitle title="New students not called yet" count={s.uncalledNew}>
+              {s.uncalledNew ? (
+                <Link href={`/leads?view=new&owner=${p.id}`} className="text-xs font-medium text-primary hover:underline">
+                  See all
+                </Link>
+              ) : null}
+            </SectionTitle>
+            <StudentList rows={fresh.map((r) => ({ ...r, hint: r.at ? `given ${fmtAgo(r.at)}` : "" }))} empty="Every new student has been called." />
+          </section>
+          <section className="rounded-2xl border bg-card p-4 shadow-card" aria-label="Open tasks">
+            <SectionTitle title="Open tasks" count={openTasks.length} />
             <TaskList rows={openTasks} empty="No open tasks." />
           </section>
-          <section
-            className="rounded-2xl border bg-card p-4 shadow-card"
-            aria-label="Overdue now"
-          >
-            <SectionTitle title="Overdue now" count={s.overdueNow} />
-            <StudentList
-              rows={overdue.map((r) => ({
-                ...r,
-                hint: r.at ? `due ${fmtAgo(r.at)}` : "",
-              }))}
-              empty="No overdue follow-ups."
-            />
+        </div>
+
+        <div className="flex flex-col gap-6">
+          <section className="rounded-2xl border bg-card p-4 shadow-card" aria-label="Calls by hour">
+            <SectionTitle title="Calls through the day" />
+            <div className="mt-3">
+              <HourBars s={s} startHour={startHour} endHour={endHour} height={64} />
+              <div className="mt-1 flex justify-between text-xs text-muted-foreground tabular">
+                <span>{p.workStart}</span>
+                <span>{p.workEnd}</span>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Longest gap with nothing logged: <b className="text-foreground">{s.longestGapMin} min</b>. Break {s.breakMin} min, meetings {s.meetingMin} min.
+            </p>
           </section>
-          <section
-            className="rounded-2xl border bg-card p-4 shadow-card"
-            aria-label="New, not called"
-          >
-            <SectionTitle title="New, not called yet" count={s.uncalledNew} />
-            <StudentList
-              rows={fresh.map((r) => ({
-                ...r,
-                hint: r.at ? `given ${fmtAgo(r.at)}` : "",
-              }))}
-              empty="Every new student has been called."
-            />
+          <section className="rounded-2xl border bg-card p-4 shadow-card" aria-label="What they did">
+            <SectionTitle title="What they did" count={log.length} />
+            {log.length ? (
+              <ol className="mt-3 flex max-h-[36rem] flex-col overflow-y-auto pr-1">
+                {log.map(({ a, name }) => {
+                  const k = KIND[a.type] ?? { icon: FileText, label: a.type.replace(/_/g, " ") };
+                  const Icon = k.icon;
+                  return (
+                    <li key={a.id} className="grid grid-cols-[4.5rem_1.5rem_minmax(0,1fr)] items-start gap-2 border-b py-2 text-sm last:border-0">
+                      <span className="text-xs text-muted-foreground tabular">{timeFmt.format(a.createdAt)}</span>
+                      <Icon className="mt-0.5 size-4 text-muted-foreground" aria-label={k.label} />
+                      <div className="min-w-0">
+                        <p>
+                          <Link href={`/leads/${a.leadId}`} className="font-medium hover:underline">
+                            {name}
+                          </Link>{" "}
+                          <span className="text-muted-foreground">
+                            {a.type === "call" && a.outcome ? `call, ${OUTCOME_LABEL[a.outcome].toLowerCase()}` : k.label.toLowerCase()}
+                          </span>
+                        </p>
+                        {a.body ? <p className="line-clamp-2 text-xs text-muted-foreground">{a.body}</p> : null}
+                        {a.type === "call" && a.outcome === "spoke" && !a.body?.trim() ? <p className="text-xs text-warning">No note saved</p> : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p className="mt-3 text-sm text-muted-foreground">Nothing logged on this day.</p>
+            )}
           </section>
         </div>
       </div>
