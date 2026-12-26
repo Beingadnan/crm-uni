@@ -10,10 +10,12 @@ import { ForgotForm, SignInForm, SignUpForm } from "./forms";
 
 export const metadata = { title: "Sign in" };
 
-export default async function SignIn({ searchParams }: { searchParams: Promise<{ mode?: string; error?: string }> }) {
+export default async function SignIn({ searchParams }: { searchParams: Promise<{ mode?: string; error?: string; ended?: string }> }) {
   const s = await getSessionState();
   if (s.kind === "member") redirect("/");
-  const { mode = "in", error } = await searchParams;
+  // Still holding a session from before the shift ended: end it first, or signing in again would loop.
+  if (s.kind === "shift_over") redirect("/sign-out?ended=1");
+  const { mode = "in", error, ended } = await searchParams;
   const dev = devLoginEnabled();
   const tab = (m: string, label: string) => (
     <Link
@@ -27,6 +29,11 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   return (
     <AuthShell>
       {dev ? <p className="rounded-md bg-accent px-3 py-2 text-sm">Local test mode: type a team member&apos;s email, no password.</p> : null}
+      {ended ? (
+        <p className="rounded-md bg-accent px-3 py-2 text-sm" role="status">
+          Your shift has ended, so you were signed out. Sign in again when your next shift starts to get new leads.
+        </p>
+      ) : null}
       {error === "google" ? <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">Google sign-in didn&apos;t start. Try again.</p> : null}
       {!dev ? (
         <>

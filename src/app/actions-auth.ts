@@ -3,7 +3,9 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, devLoginEnabled } from "@/lib/server/auth";
-import { DEV_COOKIE } from "@/lib/server/session";
+import { eq } from "drizzle-orm";
+import { teamMembers } from "@/db/schema";
+import { DEV_COOKIE, getSessionState } from "@/lib/server/session";
 
 /** The address the person is actually on (localhost in development, the live domain in production). */
 async function origin() {
@@ -48,7 +50,10 @@ export async function signUpWithEmail(_: FormState, form: FormData): Promise<For
   if (!email || !name) return { error: "Enter your name and work email." };
   if (password.length < 10) return { error: "Use a password of at least 10 characters." };
   const { error } = await auth().signUp.email({ email, password, name, callbackURL: `${await origin()}/` });
-  if (error) return { error: "Could not create the account. If you already have one, sign in instead." };
+  if (error) {
+    console.error("[auth] sign-up failed:", error.status, error.message);
+    return { error: "Could not create the account. If you already have one, sign in instead." };
+  }
   return { ok: "Check your inbox and open the link to verify your email, then sign in." };
 }
 
@@ -70,6 +75,9 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
 }
 
 export async function signOut() {
+  // Signing out also stops new leads until they sign in again.
+  const s = await getSessionState();
+  if (s.kind === "member") await s.db.update(teamMembers).set({ signedInAt: null }).where(eq(teamMembers.id, s.me.id));
   if (devLoginEnabled()) (await cookies()).delete(DEV_COOKIE);
   else await auth().signOut();
   redirect("/sign-in");

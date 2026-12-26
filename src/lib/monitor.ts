@@ -5,6 +5,7 @@ import { notify, supervisorsOf } from "./notify.ts";
 import { awayPeriods, minutesOutside } from "./availability.ts";
 import type { Monitoring } from "./defaults.ts";
 import { hhmm, ist, istDate, isHoliday, onShift, startOfIstDay } from "./time.ts";
+import { isSignedIn } from "./presence.ts";
 
 /**
  * What each person did in one India day, worked out from what they logged in the CRM. This can show
@@ -49,7 +50,8 @@ export type DayStat = {
 };
 
 export type Flag = { level: "red" | "amber"; text: string };
-export type Presence = "active" | "idle" | "not_started" | "break" | "meeting" | "off_shift" | "on_leave" | "inactive";
+export type Presence = "active" | "idle" | "not_started" | "signed_out" | "break" | "meeting" | "off_shift" | "on_leave" | "inactive";
+
 
 const MIN = 60_000;
 
@@ -163,13 +165,20 @@ export async function dayStats(db: DB, members: Pick<TeamMember, "id" | "workSta
 
 /** Where someone is right now (for today only). */
 export function presenceOf(
-  m: Pick<TeamMember, "active" | "onLeaveUntil" | "workStart" | "workEnd" | "workDays" | "availability" | "availabilitySince">,
+  m: Pick<TeamMember, "active" | "onLeaveUntil" | "workStart" | "workEnd" | "workDays" | "availability" | "availabilitySince" | "signedInAt" | "receivesLeads">,
   s: DayStat | undefined,
   cfg: Monitoring,
   now = new Date(),
+  /** The "only signed-in counsellors get leads" setting: when off, signing in doesn't matter. */
+  needsSignIn = true,
 ): { state: Presence; mins: number } {
   if (!m.active) return { state: "inactive", mins: 0 };
   if (m.onLeaveUntil && m.onLeaveUntil >= istDate(now)) return { state: "on_leave", mins: 0 };
+  // On shift but not signed in today: gets no leads. Only for people who take leads.
+  if (needsSignIn && m.receivesLeads && onShift(m, now) && !isSignedIn(m, now)) {
+    const shiftStart = startOfIstDay(now).getTime() + hhmm(m.workStart) * MIN;
+    return { state: "signed_out", mins: Math.max(0, Math.floor((now.getTime() - shiftStart) / MIN)) };
+  }
   if (m.availability !== "available") return { state: m.availability, mins: m.availabilitySince ? Math.max(0, Math.floor((now.getTime() - m.availabilitySince.getTime()) / MIN)) : 0 };
   // Coming back from a break or meeting restarts the clock.
   const back = m.availabilitySince && s?.lastAt && m.availabilitySince > s.lastAt ? m.availabilitySince : s?.lastAt;
@@ -208,6 +217,7 @@ export const PRESENCE_LABEL: Record<Presence, string> = {
   active: "Working",
   idle: "Idle",
   not_started: "Not started",
+  signed_out: "Not signed in",
   break: "On break",
   meeting: "In a meeting",
   off_shift: "Off shift",
@@ -238,7 +248,7 @@ async function saveState(db: DB, s: MonitorState) {
  * with students waiting, at most every 2 hours per person; and sends the owner and admins one
  * summary of the day at the set time.
  */
-export async function runMonitoring(db: DB, cfg: Monitoring, now = new Date()) {
+export async function runMonitoring(db: DB, cfg: Monitoring, now = new Date(), needsSignIn = true) {
   const people = await db
     .select()
     .from(teamMembers)
@@ -268,13 +278,18 @@ export async function runMonitoring(db: DB, cfg: Monitoring, now = new Date()) {
   if (cfg.idleMinutes > 0) {
     for (const p of people) {
       const s = stats.get(p.id)!;
-      const pr = presenceOf(p, s, cfg, now);
+      const pr = presenceOf(p, s, cfg, now, needsSignIn);
       const waiting = s.overdueNow + s.uncalledNew;
-      const stuck = (pr.state === "idle" || pr.state === "not_started") && pr.mins >= cfg.idleMinutes && waiting > 0;
+      const stuck = (pr.state === "idle" || pr.state === "not_started" || pr.state === "signed_out") && pr.mins >= cfg.idleMinutes && waiting > 0;
       if (!stuck) continue;
       const last = state.idle[p.id] ? new Date(state.idle[p.id]).getTime() : 0;
       if (now.getTime() - last < REALERT_MS) continue;
-      const what = pr.state === "not_started" ? `hasn't started (${fmtMins(pr.mins)} into the shift)` : `has logged nothing for ${fmtMins(pr.mins)}`;
+      const what =
+        pr.state === "signed_out"
+          ? `hasn't signed in (${fmtMins(pr.mins)} into the shift)`
+          : pr.state === "not_started"
+            ? `hasn't started (${fmtMins(pr.mins)} into the shift)`
+            : `has logged nothing for ${fmtMins(pr.mins)}`;
       const bosses = (await supervisorsOf(db, p)).filter((id) => id !== p.id);
       await notify(db, bosses, { type: "idle", title: `${p.name} ${what}`, body: `${s.overdueNow} overdue follow-ups and ${s.uncalledNew} new students waiting.` }, now);
       await notify(db, [p.id], { type: "idle", title: `${waiting} student${waiting === 1 ? " is" : "s are"} waiting for your call`, body: "Open My Dashboard and start with the first card." }, now);

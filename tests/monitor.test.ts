@@ -19,6 +19,8 @@ after(async () => {
 });
 
 const cfg: CrmSettings = structuredClone(DEFAULT_SETTINGS);
+// These tests are about routing and timing, not sign-in (tests/presence.test.ts covers that).
+cfg.distribution.onlySignedIn = false;
 cfg.distribution.maxUncalled = 0;
 // Monday 21 Dec 2026, India time.
 const at = (h: number, m = 0) => istAt(new Date("2026-12-21T06:00:00Z"), h * 60 + m);
@@ -31,7 +33,7 @@ beforeEach(async () => {
 });
 
 async function member(name: string, extra: Partial<TeamMember> = {}): Promise<Actor> {
-  const [m] = await db.insert(teamMembers).values({ name, email: `${name.toLowerCase()}@x.test`, role: "counsellor", receivesLeads: true, ...shift, ...extra }).returning();
+  const [m] = await db.insert(teamMembers).values({ name, email: `${name.toLowerCase()}@x.test`, role: "counsellor", receivesLeads: true, signedInAt: at(9, 30), ...shift, ...extra }).returning();
   return actorOf(m);
 }
 async function lead(ownerId: string, now: Date) {
@@ -47,16 +49,16 @@ describe("team monitoring", () => {
     const a = await member("Asha");
     const ids = [];
     for (let i = 0; i < 10; i++) ids.push(await lead(a.id, at(9)));
-    // Ten "not answered" in three minutes at 11:00, then one real conversation without a note.
-    for (let i = 0; i < 9; i++) await logCall(db, a, { leadId: ids[i], outcome: "not_answered" }, cfg, at(11, i % 3));
-    await logCall(db, a, { leadId: ids[9], outcome: "spoke", statusKey: "contacted", followUpAt: at(15) , durationSec: 240 }, cfg, at(13));
+    // Ten "not answered" in three minutes at 11:00, then one real conversation.
+    for (let i = 0; i < 9; i++) await logCall(db, a, { leadId: ids[i], outcome: "not_answered", note: "Rang, no answer" }, cfg, at(11, i % 3));
+    await logCall(db, a, { leadId: ids[9], outcome: "spoke", note: "Talked about the course", statusKey: "contacted", followUpAt: at(15) , durationSec: 240 }, cfg, at(13));
     const s = (await dayStats(db, [await row(a.id)], at(14), at(14))).get(a.id)!;
     assert.equal(s.calls, 10);
     assert.equal(s.spoke, 1);
     assert.equal(s.talkSec, 240);
     assert.equal(s.hourly[11], 9);
     assert.equal(s.burst, 9);
-    assert.equal(s.spokeNoNote, 1);
+    assert.equal(s.spokeNoNote, 0); // a talk cannot be saved without a note any more
     assert.equal(s.longestGapMin, 118); // 11:02 to 13:00 is the longest stretch with nothing logged
     const flags = flagsFor(s, { state: "active", mins: 5 }, cfg.monitoring);
     assert.ok(flags.some((f) => f.level === "red" && /9 calls logged within 5 minutes/.test(f.text)));
@@ -105,7 +107,7 @@ describe("breaks, rescheduling and tasks", () => {
   test("a break isn't idle or a gap, but long breaks are flagged", async () => {
     const a = await member("Asha");
     await lead(a.id, at(9));
-    await logCall(db, a, { leadId: (await db.select().from(leads))[0].id, outcome: "not_answered" }, cfg, at(10, 5));
+    await logCall(db, a, { leadId: (await db.select().from(leads))[0].id, outcome: "not_answered", note: "Rang, no answer" }, cfg, at(10, 5));
     await setAvailability(db, a.id, "break", at(11));
     let m = await row(a.id);
     let s = (await dayStats(db, [m], at(12, 30), at(12, 30))).get(a.id)!;
@@ -131,7 +133,7 @@ describe("breaks, rescheduling and tasks", () => {
     assert.equal((await db.select().from(leads).where(eq(leads.id, id)))[0].pushCount, 4);
     const s = (await dayStats(db, [await row(a.id)], at(11), at(11))).get(a.id)!;
     assert.equal(s.pushedLeads, 1);
-    await logCall(db, a, { leadId: id, outcome: "busy" }, cfg, at(11));
+    await logCall(db, a, { leadId: id, outcome: "busy", note: "Rang, no answer" }, cfg, at(11));
     assert.equal((await db.select().from(leads).where(eq(leads.id, id)))[0].pushCount, 0);
   });
 

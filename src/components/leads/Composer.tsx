@@ -3,7 +3,7 @@
 import { CalendarPlus, GitCommitHorizontal, PhoneCall, StickyNote } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Status } from "@/db/schema";
-import { RESCHEDULE_REASONS, type CrmSettings } from "@/lib/defaults";
+import { RESCHEDULE_REASONS } from "@/lib/defaults";
 import { FollowUpForm, LogCallForm, NoteForm, StageForm } from "./LeadForms";
 
 /** One box for everything a counsellor records: call, note, follow-up, stage. */
@@ -11,7 +11,6 @@ export function Composer({
   leadId,
   stages,
   current,
-  templates,
   reasons,
   hasFollowUp = false,
   defaultTab = "call",
@@ -25,7 +24,6 @@ export function Composer({
   leadId: string;
   stages: Status[];
   current: Status;
-  templates: CrmSettings["followUpTemplates"];
   reasons: string[];
 }) {
   return (
@@ -47,7 +45,7 @@ export function Composer({
         </TabsList>
         <div className="p-4 sm:p-5">
           <TabsContent value="call">
-            <LogCallForm leadId={leadId} stages={stages} current={current} templates={templates} reasons={reasons} calling={calling} />
+            <LogCallForm leadId={leadId} stages={stages} current={current} reasons={reasons} calling={calling} />
           </TabsContent>
           <TabsContent value="note">
             <NoteForm leadId={leadId} />

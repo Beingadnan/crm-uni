@@ -57,7 +57,7 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
   });
   const rows = people.map((p) => {
     const s = stats.get(p.id)!;
-    const pr = isToday ? presenceOf(p, s, cfg.monitoring, now) : { state: "off_shift" as const, mins: 0 };
+    const pr = isToday ? presenceOf(p, s, cfg.monitoring, now, cfg.distribution.onlySignedIn ?? true) : { state: "off_shift" as const, mins: 0 };
     const flags = flagsFor(s, isToday ? pr : { state: "off_shift", mins: 0 }, cfg.monitoring).filter((f) => isToday || !/^(Not started|No activity|\d+ (follow-ups|new students))/.test(f.text));
     return { p, s, pr, flags };
   });
@@ -66,7 +66,7 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
 
   const sum = (k: "calls" | "spoke" | "overdueNow" | "uncalledNew" | "admissions") => rows.reduce((n, r) => n + r.s[k], 0);
   const working = rows.filter((r) => r.pr.state === "active").length;
-  const notWorking = rows.filter((r) => r.pr.state === "idle" || r.pr.state === "not_started").length;
+  const notWorking = rows.filter((r) => r.pr.state === "idle" || r.pr.state === "not_started" || r.pr.state === "signed_out").length;
   const flagged = rows.filter((r) => r.flags.length).length;
   const startHour = Math.min(10, ...people.map((p) => Math.floor(hhmm(p.workStart) / 60)));
   const endHour = Math.max(18, ...people.map((p) => Math.ceil(hhmm(p.workEnd) / 60)));
@@ -96,7 +96,7 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
               leader: t.leaderId ? (leaderName.get(t.leaderId) ?? null) : null,
               people: mine.length,
               working: mine.filter((r) => r.pr.state === "active").length,
-              idle: mine.filter((r) => r.pr.state === "idle" || r.pr.state === "not_started").length,
+              idle: mine.filter((r) => r.pr.state === "idle" || r.pr.state === "not_started" || r.pr.state === "signed_out").length,
               help: mine.reduce((n, r) => n + (help.get(r.p.id)?.n ?? 0), 0),
               uncalled: mine.reduce((n, r) => n + r.s.uncalledNew, 0),
               overdue: mine.reduce((n, r) => n + r.s.overdueNow, 0),

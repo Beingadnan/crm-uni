@@ -5,6 +5,7 @@ import type { CrmSettings } from "./defaults.ts";
 import { notify } from "./notify.ts";
 import { istDate, nextShiftStart, onShift, startOfIstDay } from "./time.ts";
 import { startCallClock } from "./callClock.ts";
+import { isOnline } from "./presence.ts";
 
 /** Serialises lead intake and assignment so two leads at once never break the turn order. */
 export const ASSIGN_LOCK = 774_211;
@@ -25,13 +26,15 @@ function matches(rule: { match: Record<string, string[] | undefined> }, lead: Pa
 }
 
 /** Everyone who can take a new lead right now, with how many they got today and how many are open. */
-export async function eligibleMembers(tx: DB, now: Date, excludeId?: string | null, maxUncalled = 0): Promise<Candidate[]> {
+export async function eligibleMembers(tx: DB, now: Date, excludeId?: string | null, maxUncalled = 0, onlyOnline = false): Promise<Candidate[]> {
   const today = istDate(now);
-  const members = await tx
-    .select()
-    .from(teamMembers)
-    .where(and(eq(teamMembers.active, true), eq(teamMembers.receivesLeads, true), ne(teamMembers.role, "partner")))
-    .orderBy(asc(teamMembers.createdAt));
+  const members = (
+    await tx
+      .select()
+      .from(teamMembers)
+      .where(and(eq(teamMembers.active, true), eq(teamMembers.receivesLeads, true), ne(teamMembers.role, "partner")))
+      .orderBy(asc(teamMembers.createdAt))
+  ).filter((m) => !onlyOnline || isOnline(m, now)); // signed in today and inside working hours
   const ids = members.map((m) => m.id);
   if (ids.length === 0) return [];
 
@@ -73,7 +76,7 @@ export async function eligibleMembers(tx: DB, now: Date, excludeId?: string | nu
 }
 
 /** Backup people: active and not on leave, ignoring their limits and shifts. */
-async function fallbackPool(tx: DB, ids: string[], now: Date, excludeId?: string | null): Promise<Candidate[]> {
+async function fallbackPool(tx: DB, ids: string[], now: Date, excludeId?: string | null, onlyOnline = false): Promise<Candidate[]> {
   if (!ids.length) return [];
   const today = istDate(now);
   const rows = await tx
@@ -81,7 +84,7 @@ async function fallbackPool(tx: DB, ids: string[], now: Date, excludeId?: string
     .from(teamMembers)
     .where(and(inArray(teamMembers.id, ids), eq(teamMembers.active, true), ne(teamMembers.role, "partner")));
   return rows
-    .filter((m) => m.id !== excludeId && (!m.onLeaveUntil || m.onLeaveUntil < today))
+    .filter((m) => m.id !== excludeId && (!m.onLeaveUntil || m.onLeaveUntil < today) && (!onlyOnline || isOnline(m, now)))
     .map((m) => ({ ...m, today: 0, open: 0, uncalled: 0, branchOf: m.branch }));
 }
 
@@ -110,10 +113,12 @@ export async function pickAssignee(
   now: Date,
   excludeId?: string | null,
 ): Promise<{ member: Candidate; rule: string | null } | null> {
-  let pool = await eligibleMembers(tx, now, excludeId, cfg.distribution.maxUncalled ?? 0);
+  // Nobody signed in for today: the lead waits and goes to the first person who signs in.
+  const onlyOnline = cfg.distribution.onlySignedIn ?? true;
+  let pool = await eligibleMembers(tx, now, excludeId, cfg.distribution.maxUncalled ?? 0, onlyOnline);
   let ruleName: string | null = null;
   if (pool.length === 0) {
-    pool = await fallbackPool(tx, cfg.distribution.fallbackIds ?? [], now, excludeId);
+    pool = await fallbackPool(tx, cfg.distribution.fallbackIds ?? [], now, excludeId, onlyOnline);
     if (pool.length === 0) return null;
     ruleName = "backup";
     const t0 = (m: Candidate) => m.lastAssignedAt?.getTime() ?? 0;

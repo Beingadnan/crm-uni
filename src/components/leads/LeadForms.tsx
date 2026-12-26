@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { Status } from "@/db/schema";
-import type { CrmSettings } from "@/lib/defaults";
-import { INTEREST_LEVELS, NEXT_ACTIONS, OUTCOME_LABEL } from "@/lib/format";
+import { OUTCOME_LABEL } from "@/lib/format";
+import { MIN_NOTE, NOTE_REQUIRED, QUICK_NOTES, replyOptions, type Reply } from "@/lib/callReplies";
 import { cn } from "@/lib/utils";
 import { FollowUpPicker, istAtLocal } from "./FollowUpPicker";
 import { ActionForm } from "@/components/common/ActionForm";
@@ -22,22 +22,21 @@ export function LogCallForm({
   leadId,
   stages,
   current,
-  templates,
   reasons,
   calling = true,
 }: {
   leadId: string;
   stages: Status[];
   current: Status;
-  templates: CrmSettings["followUpTemplates"];
   reasons: string[];
   calling?: boolean;
 }) {
   const [outcome, setOutcome] = useState("");
-  const [stage, setStage] = useState("");
+  const [reply, setReply] = useState("");
+  const [ownStage, setOwnStage] = useState("");
+  const [changing, setChanging] = useState(false);
   const [note, setNote] = useState("");
   const [when, setWhen] = useState("");
-  const [askHelp, setAskHelp] = useState(false);
   const router = useRouter();
   // Keep a half-written note if the page reloads or the counsellor steps away.
   const draftKey = `crm.callDraft.${leadId}`;
@@ -84,7 +83,9 @@ export function LogCallForm({
     const r = await logCallAction(prev, fd);
     if (r?.ok) {
       setOutcome("");
-      setStage("");
+      setReply("");
+      setOwnStage("");
+      setChanging(false);
       setNote("");
       setWhen("");
       try {
@@ -92,21 +93,31 @@ export function LogCallForm({
       } catch {
         /* storage blocked */
       }
-      if (askHelp) {
-        setAskHelp(false);
-        router.push(`/leads/${leadId}?help=1`);
-      } else if (nextBox.current?.checked && r.next) {
+      if (nextBox.current?.checked && r.next) {
         toast.message(`Next: ${r.next.name}`, { action: { label: "Back", onClick: () => router.push(`/leads/${leadId}`) } });
         router.push(`/leads/${r.next.id}#log`);
-      }
+      } else router.refresh();
     }
     return r;
   }, null);
   // The form clears itself after a save; keep this person's "open my next student" choice.
   useEffect(applyNextPref, [s]);
   useToastState(s);
+
+  const replies = replyOptions(current, stages);
+  const chosen = replies.find((r) => r.key === reply);
   const choices = stages.filter((x) => x.active && x.isContacted);
-  const picked = stages.find((x) => x.key === (stage || (current.isContacted ? current.key : "contacted")));
+  const stageKey = changing && ownStage ? ownStage : chosen?.to ?? "";
+  const picked = stages.find((x) => x.key === stageKey);
+  const noteNeeded = NOTE_REQUIRED.has(outcome);
+  const noteOk = !noteNeeded || note.trim().length >= MIN_NOTE;
+  const spokeReady = outcome !== "spoke" || !!picked;
+  const pickReply = (r: Reply) => {
+    setReply(r.key);
+    setChanging(false);
+    setOwnStage("");
+    setWhen(r.follow ? istAtLocal(r.follow.days, r.follow.hour) : "");
+  };
 
   return (
     <ActionForm action={act} state={s} className="flex flex-col gap-4">
@@ -118,12 +129,19 @@ export function LogCallForm({
             <label
               key={k}
               className={cn(
-                "flex cursor-pointer items-center justify-center rounded-lg border px-2 py-2.5 text-center text-sm font-medium transition-colors hover:bg-accent has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                "flex min-h-11 cursor-pointer items-center justify-center rounded-lg border px-2 py-2.5 text-center text-sm font-medium transition-colors hover:bg-accent has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                k === "spoke" && "border-success/50 text-success",
                 k === "junk" && "border-destructive/40 text-destructive hover:bg-danger-soft",
-                outcome === k && (k === "spoke" ? "border-success bg-success/10" : k === "junk" ? "border-destructive bg-danger-soft" : "border-primary bg-accent"),
+                outcome === k && (k === "spoke" ? "border-success bg-success text-white hover:bg-success" : k === "junk" ? "border-destructive bg-danger-soft" : "border-primary bg-accent"),
               )}
             >
-              <input type="radio" name="outcome" value={k} required className="sr-only" checked={outcome === k} onChange={() => setOutcome(k)} />
+              <input type="radio" name="outcome" value={k} required className="sr-only" checked={outcome === k}
+                onChange={() => {
+                  setOutcome(k);
+                  // A quick note belongs to the result it was picked for.
+                  if (Object.values(QUICK_NOTES).some((l) => l.includes(note))) setNote("");
+                }}
+              />
               {label}
             </label>
           ))}
@@ -142,28 +160,38 @@ export function LogCallForm({
 
       {outcome === "spoke" ? (
         <>
-          {templates.length ? (
-            <Field label="Quick note" hint="optional">
-              <NativeSelect
-                defaultValue=""
-                onChange={(e) => {
-                  const t = templates.find((x) => x.name === e.target.value);
-                  if (!t) return;
-                  setNote(t.note);
-                  if (t.stage && choices.some((c) => c.key === t.stage)) setStage(t.stage);
-                  setWhen(istAtLocal(t.inDays, t.hour));
-                }}
-              >
-                <option value="">Pick a template</option>
-                {templates.map((t) => (
-                  <option key={t.name}>{t.name}</option>
-                ))}
-              </NativeSelect>
-            </Field>
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium">What did they say?</legend>
+            <div className="flex flex-wrap gap-2">
+              {replies.map((r) => (
+                <button
+                  type="button"
+                  key={r.key}
+                  aria-pressed={reply === r.key}
+                  onClick={() => pickReply(r)}
+                  className={cn(
+                    "min-h-10 rounded-full border px-3.5 text-sm font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    r.tone === "bad" && "text-destructive",
+                    reply === r.key && (r.tone === "bad" ? "border-destructive bg-danger-soft" : r.tone === "good" ? "border-success bg-success/10 text-success" : "border-primary bg-accent"),
+                  )}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          {stageKey ? <input type="hidden" name="statusKey" value={stageKey} /> : null}
+          {chosen ? (
+            <p className="-mt-1 text-sm text-muted-foreground">
+              Stage becomes <b className="text-foreground">{picked?.label ?? chosen.to}</b>.{" "}
+              <button type="button" className="underline" onClick={() => setChanging((v) => !v)}>
+                {changing ? "Keep this" : "Change"}
+              </button>
+            </p>
           ) : null}
-          <div className="grid gap-4 sm:grid-cols-2">
+          {changing ? (
             <Field label="Stage now">
-              <NativeSelect name="statusKey" value={stage || picked?.key || ""} onChange={(e) => setStage(e.target.value)} required>
+              <NativeSelect value={ownStage || chosen?.to || ""} onChange={(e) => setOwnStage(e.target.value)}>
                 {choices.map((x) => (
                   <option key={x.key} value={x.key}>
                     {x.label}
@@ -171,72 +199,63 @@ export function LogCallForm({
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="How interested?" hint="optional">
-              <NativeSelect name="interest" defaultValue="">
-                <option value="">Not sure yet</option>
-                {INTEREST_LEVELS.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field label="Next step" hint="optional">
-              <NativeSelect name="nextAction" defaultValue="">
-                <option value="">Pick one</option>
-                {NEXT_ACTIONS.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field label="Priority">
-              <NativeSelect name="priority" defaultValue="">
-                <option value="">Keep as is</option>
-                <option value="urgent">Urgent</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </NativeSelect>
-            </Field>
-          </div>
-          {picked && picked.key !== current.key && picked.isClosed && !picked.isAdmitted ? (
-            <ReasonField reasons={reasons} required={picked.needsReason} />
           ) : null}
+          {picked && picked.key !== current.key && picked.isClosed && !picked.isAdmitted ? <ReasonField reasons={reasons} required={picked.needsReason} /> : null}
           {picked && !picked.isClosed ? (
             <Field label="Next follow-up" hint={picked.needsFollowUp ? "needed" : "optional, otherwise next morning"}>
               <FollowUpPicker required={picked.needsFollowUp} value={when} onChange={setWhen} />
             </Field>
           ) : null}
-          <Field label="Call length" hint="minutes, optional">
-            <Input name="durationMin" type="number" min={0} max={600} inputMode="numeric" className="w-28" />
-          </Field>
         </>
       ) : null}
 
-      {saved && !note ? (
-        <p className="flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm">
-          You have an unsaved note for this student.
-          <button type="button" className="font-medium underline" onClick={() => setNote(saved)}>
-            Restore it
-          </button>
-        </p>
+      {outcome ? (
+        <>
+          {QUICK_NOTES[outcome] ? (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick notes">
+              {QUICK_NOTES[outcome].map((q) => (
+                <Button type="button" key={q} size="xs" variant={note === q ? "default" : "outline"} aria-pressed={note === q} onClick={() => setNote(q)}>
+                  {q}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {saved && !note ? (
+            <p className="flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm">
+              You have an unsaved note for this student.
+              <button type="button" className="font-medium underline" onClick={() => setNote(saved)}>
+                Restore it
+              </button>
+            </p>
+          ) : null}
+          <Field label="Note" hint="required">
+            <Textarea
+              name="note"
+              maxLength={2000}
+              value={note}
+              required={noteNeeded}
+              minLength={noteNeeded ? MIN_NOTE : undefined}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              placeholder={chosen?.hint ?? (outcome === "spoke" ? "Pick what they said, then write the main points" : "Tap a quick note above or write your own")}
+            />
+          </Field>
+        </>
       ) : null}
-      <Field label="Note" hint="what they said, what they need">
-        <Textarea name="note" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Write the important points from the call" />
-      </Field>
-      {calling ? (
-      <>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        <input type="checkbox" checked={askHelp} onChange={(e) => setAskHelp(e.target.checked)} className="size-4 accent-[var(--primary)]" />
-        Needs senior help: ask my team leader after saving
-      </label>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        <input ref={nextBox} type="checkbox" defaultChecked onChange={(e) => toggleNext(e.target.checked)} className="size-4 accent-[var(--primary)]" />
-        Open my next student after saving
-      </label>
-      </>
+      {calling && outcome ? (
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input ref={nextBox} type="checkbox" defaultChecked onChange={(e) => toggleNext(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+          Open my next student after saving
+        </label>
       ) : null}
-      <Button type="submit" disabled={pending || !outcome} className="self-start">
-        {pending ? "Saving…" : "Save call"}
-      </Button>
+      {outcome ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={pending || !noteOk || !spokeReady}>
+            {pending ? "Saving…" : "Save call"}
+          </Button>
+          {!spokeReady ? <span className="text-sm text-muted-foreground">Pick what they said</span> : !noteOk ? <span className="text-sm text-muted-foreground">Write a short note to save</span> : null}
+        </div>
+      ) : null}
     </ActionForm>
   );
 }

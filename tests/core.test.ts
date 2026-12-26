@@ -15,6 +15,8 @@ import { runTick } from "../src/lib/tick.ts";
 process.env.DATABASE_URL ??= "postgres://crm:crm@localhost:5432/crm_test";
 let db: DB;
 const cfg: CrmSettings = structuredClone(DEFAULT_SETTINGS);
+// These tests are about routing and timing, not sign-in (tests/presence.test.ts covers that).
+cfg.distribution.onlySignedIn = false;
 
 // Monday 21 Dec 2026, 11:00 India time
 const MON_11 = istAt(new Date("2026-12-21T06:00:00Z"), 11 * 60);
@@ -167,8 +169,8 @@ describe("repeats and retries", () => {
     const a = await member("Asha");
     const r = await intakeLead(db, lead({ phone: "9822233344" }), { source: "meta", cfg, now: MON_11 });
     const id = r.result === "created" ? r.leadId : "";
-    await assert.rejects(logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "not_interested" }, cfg, mins(MON_11, 2)), /Pick why/);
-    await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "not_interested", closeReason: "Fees too high" }, cfg, mins(MON_11, 2));
+    await assert.rejects(logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "not_interested" }, cfg, mins(MON_11, 2)), /Pick why/);
+    await logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "not_interested", closeReason: "Fees too high" }, cfg, mins(MON_11, 2));
     assert.equal((await db.select().from(leads).where(eq(leads.id, id)))[0].closeReason, "Fees too high");
     await intakeLead(db, { name: "x", phone: "9822233344" }, { source: "website", cfg, now: mins(MON_11, 60) });
     const [l] = await db.select().from(leads).where(eq(leads.id, id));
@@ -202,17 +204,17 @@ describe("calls and follow-ups", () => {
     const r = await intakeLead(db, lead(), { source: "meta", cfg, now: MON_11 });
     const id = r.result === "created" ? r.leadId : "";
     let now = MON_11;
-    const r1 = await logCall(db, a, { leadId: id, outcome: "not_answered" }, cfg, now);
+    const r1 = await logCall(db, a, { leadId: id, outcome: "not_answered", note: "Rang, no answer" }, cfg, now);
     assert.equal(r1.statusKey, "contact_attempted");
     assert.deepEqual(r1.nextFollowUpAt, mins(now, 60));
     now = mins(now, 60);
-    const r2 = await logCall(db, a, { leadId: id, outcome: "busy" }, cfg, now);
+    const r2 = await logCall(db, a, { leadId: id, outcome: "busy", note: "Rang, no answer" }, cfg, now);
     assert.deepEqual(r2.nextFollowUpAt, mins(now, 240));
     now = mins(now, 240); // 16:00
-    const r3 = await logCall(db, a, { leadId: id, outcome: "switched_off" }, cfg, now);
+    const r3 = await logCall(db, a, { leadId: id, outcome: "switched_off", note: "Rang, no answer" }, cfg, now);
     assert.deepEqual(r3.nextFollowUpAt, istAt(MON_11, 10 * 60, 1));
-    for (let i = 0; i < 2; i++) await logCall(db, a, { leadId: id, outcome: "not_answered" }, cfg, now);
-    const last = await logCall(db, a, { leadId: id, outcome: "not_answered" }, cfg, now);
+    for (let i = 0; i < 2; i++) await logCall(db, a, { leadId: id, outcome: "not_answered", note: "Rang, no answer" }, cfg, now);
+    const last = await logCall(db, a, { leadId: id, outcome: "not_answered", note: "Rang, no answer" }, cfg, now);
     assert.equal(last.statusKey, "not_reachable");
     assert.equal(last.nextFollowUpAt, null);
     assert.equal(last.attempts, 6);
@@ -224,9 +226,9 @@ describe("calls and follow-ups", () => {
     const id = r.result === "created" ? r.leadId : "";
     const [l0] = await db.select().from(leads).where(eq(leads.id, id));
     assert.equal(l0.statusKey, "assigned");
-    await assert.rejects(logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "interested" }, cfg, MON_11), ActionError);
+    await assert.rejects(logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "interested" }, cfg, MON_11), ActionError);
     const when = istAt(MON_11, 15 * 60, 1);
-    const ok = await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "interested", followUpAt: when, priority: "high" }, cfg, MON_11);
+    const ok = await logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "interested", followUpAt: when, priority: "high" }, cfg, MON_11);
     assert.deepEqual(ok.nextFollowUpAt, when);
     const [l] = await db.select().from(leads).where(eq(leads.id, id));
     assert.ok(l.firstContactedAt);
@@ -251,7 +253,7 @@ describe("calls and follow-ups", () => {
     const r = await intakeLead(db, lead(), { source: "meta", cfg, now: MON_11 });
     const id = r.result === "created" ? r.leadId : "";
     await assert.doesNotReject(getLeadFor(db, d, id));
-    await assert.rejects(logCall(db, d, { leadId: id, outcome: "busy" }, cfg, MON_11), ActionError);
+    await assert.rejects(logCall(db, d, { leadId: id, outcome: "busy", note: "Rang, no answer" }, cfg, MON_11), ActionError);
   });
 });
 
@@ -292,7 +294,7 @@ describe("who can see what", () => {
     const idB = r2.result === "created" ? r2.leadId : "";
     await assert.doesNotReject(getLeadFor(db, a, idA));
     await assert.rejects(getLeadFor(db, a, idB), ActionError);
-    await assert.rejects(logCall(db, b, { leadId: idA, outcome: "busy" }, cfg), ActionError);
+    await assert.rejects(logCall(db, b, { leadId: idA, outcome: "busy", note: "Rang, no answer" }, cfg), ActionError);
     await assert.doesNotReject(getLeadFor(db, tl, idA));
     await assert.rejects(getLeadFor(db, tl, idB), ActionError);
     await assert.rejects(reassign(db, a, [idA], b.id, cfg), ActionError);
@@ -331,7 +333,7 @@ describe("admission partners", () => {
     await assert.doesNotReject(getLeadFor(db, login, id(mine)));
     await assert.rejects(getLeadFor(db, login, id(theirs)), ActionError);
     await assert.rejects(getLeadFor(db, login, id(own)), ActionError);
-    await assert.rejects(logCall(db, login, { leadId: id(mine), outcome: "busy" }, cfg), ActionError);
+    await assert.rejects(logCall(db, login, { leadId: id(mine), outcome: "busy", note: "Rang, no answer" }, cfg), ActionError);
     // Partner students are still shared out to counsellors.
     const [l] = await db.select().from(leads).where(eq(leads.id, id(mine)));
     assert.ok(l.ownerId);

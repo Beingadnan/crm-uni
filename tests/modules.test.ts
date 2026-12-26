@@ -22,6 +22,8 @@ after(async () => {
 });
 
 const cfg: CrmSettings = structuredClone(DEFAULT_SETTINGS);
+// These tests are about routing and timing, not sign-in (tests/presence.test.ts covers that).
+cfg.distribution.onlySignedIn = false;
 cfg.distribution.maxUncalled = 0;
 const now = new Date("2026-12-21T06:00:00Z");
 let phoneN = 9700000000;

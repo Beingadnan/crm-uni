@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql, type SQL, ne } from "drizzle-orm";
+import { MIN_NOTE, NOTE_REQUIRED } from "./callReplies.ts";
 import type { DB } from "../db/index.ts";
 import {
   activities,
@@ -132,6 +133,8 @@ export async function assertNotDoubleSave(db: DB, a: Actor, leadId: string, outc
 }
 
 export async function logCall(db: DB, a: Actor, input: CallInput, cfg: CrmSettings, now = new Date()) {
+  // A talk or a junk mark is only useful later with what was said; no-answer calls need no note.
+  if (NOTE_REQUIRED.has(input.outcome) && (input.note ?? "").trim().length < MIN_NOTE) throw new ActionError("Write a short note about the call before saving");
   const lead = await editable(db, a, input.leadId);
   const owner = lead.ownerId ? ((await db.select().from(teamMembers).where(eq(teamMembers.id, lead.ownerId)))[0] ?? a) : a;
   const attempts = lead.attempts + 1;

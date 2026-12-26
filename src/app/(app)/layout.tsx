@@ -1,7 +1,7 @@
 import { CallReturn } from "@/components/leads/CallReturn";
 import { AvailabilityControl } from "@/components/shell/AvailabilityControl";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { leads, notifications, statuses, teamMembers } from "@/db/schema";
+import { leads, notifications, statuses } from "@/db/schema";
 import { MobileNav, Sidebar } from "@/components/shell/Sidebar";
 import { NotificationsBell } from "@/components/shell/NotificationsBell";
 import { SearchCommand } from "@/components/shell/SearchCommand";
@@ -10,6 +10,8 @@ import { UserMenu } from "@/components/shell/UserMenu";
 import { navFor, worksLeads } from "@/lib/nav";
 import { can, ROLE_LABEL } from "@/lib/permissions";
 import { requireMember } from "@/lib/server/session";
+import { isOnline } from "@/lib/presence";
+import { cn } from "@/lib/utils";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { me, db } = await requireMember({ partner: true });
@@ -38,7 +40,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     "/notifications": { n: unread },
   };
   const user = { name: me.name, role: ROLE_LABEL[me.role] };
-  const [{ availability } = { availability: "available" as const }] = await db.select({ availability: teamMembers.availability }).from(teamMembers).where(eq(teamMembers.id, me.id));
+  // Read with the member row this request already loaded; no extra round trip.
+  const availability = me.availability;
+  const online = isOnline(me, now);
+  const shiftEnd = endLabel(me.workEnd);
   return (
     <div className="min-h-screen">
       <CallReturn />
@@ -49,6 +54,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="flex-1">
             {me.role !== "partner" ? <SearchCommand /> : null}
           </div>
+          {me.receivesLeads && me.role !== "partner" ? (
+            <span
+              className={cn("hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium md:inline-flex", online ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}
+              title={online ? "You get new leads until your shift ends. Then you are signed out." : "New leads only go to people signed in during their shift."}
+            >
+              <span className={cn("size-1.5 rounded-full", online ? "bg-success" : "bg-muted-foreground")} aria-hidden />
+              {online ? `Getting leads till ${shiftEnd}` : "Off shift, no new leads"}
+            </span>
+          ) : null}
           {doesLeadWork && (me.receivesLeads || can(me, "leads.edit")) ? <AvailabilityControl value={availability} /> : null}
           <ThemeToggle />
           <NotificationsBell initialUnread={unread} />
@@ -58,4 +72,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
     </div>
   );
+}
+
+/** "18:00" → "6:00 pm". */
+function endLabel(hm: string) {
+  const [h, m] = hm.split(":").map(Number);
+  if (!Number.isFinite(h)) return hm;
+  return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${h >= 12 ? "pm" : "am"}`;
 }

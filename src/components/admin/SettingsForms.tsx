@@ -38,6 +38,12 @@ export function GeneralForm({ cfg, people }: { cfg: CrmSettings; people: { id: s
           </label>
         ))}
         <label className="flex items-start gap-2 text-sm">
+          <Checkbox name="onlySignedIn" defaultChecked={cfg.distribution.onlySignedIn ?? true} className="mt-0.5" />
+          <span>
+            <b>Only signed-in counsellors get leads.</b> Counsellors sign in each morning; at the end of their shift they are signed out. Until someone signs in, new leads wait in Unassigned, then go to the first person who signs in.
+          </span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
           <Checkbox name="preferOnShift" defaultChecked={cfg.distribution.preferOnShift} className="mt-0.5" />
           <span>Give leads to people on shift first. Out of hours, leads still go out, with the first call set for the next shift.</span>
         </label>
@@ -47,7 +53,7 @@ export function GeneralForm({ cfg, people }: { cfg: CrmSettings; people: { id: s
       </fieldset>
       <fieldset>
         <legend className="mb-1 font-medium">Backup people</legend>
-        <p className="mb-2 text-sm text-muted-foreground">When nobody else can take a lead (everyone full, on leave or off), it goes to one of these instead of waiting.</p>
+        <p className="mb-2 text-sm text-muted-foreground">When nobody else can take a lead (everyone full, on leave or off), it goes to one of these instead of waiting. With &ldquo;only signed-in counsellors&rdquo; on, a backup person must be signed in too.</p>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {people.map((p) => (
             <label key={p.id} className="flex items-center gap-1.5 text-sm">

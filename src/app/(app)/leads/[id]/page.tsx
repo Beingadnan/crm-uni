@@ -143,7 +143,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
               admitted={st.isAdmitted}
       canConfirm={phase === "apply" || phase === "admitted"}
       suggest={{ course: lead.course, university: lead.university, intake: lead.intake }}
-      defaultTab={phase === "counsel" && !upcomingAppt ? "appts" : phase === "apply" && docs.some((d) => d.status !== "verified") && apps.length ? "docs" : "apps"}
+      defaultTab={phase === "apply" && docs.some((d) => d.status !== "verified") && apps.length ? "docs" : "apps"}
               feeTotal={lead.feeTotalPaise}
               intakes={cfg.intakes}
               campuses={cfg.campuses}
@@ -250,6 +250,11 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
             canPay={can(me, "payments.manage")}
             upcomingAppt={upcomingAppt}
             editDetails={<EditLeadDialog lead={lead} canPhone={phoneOk} intakes={cfg.intakes} campuses={cfg.campuses} customFields={cfg.customFields} />}
+            tries={acts.filter((x) => x.type === "call" && x.outcome).map((x) => x.outcome as string).reverse()}
+            history={acts
+              .filter((x) => (x.type === "call" || x.type === "note") && x.body?.trim())
+              .slice(0, 3)
+              .map((x) => ({ at: x.createdAt, outcome: x.outcome, body: x.body as string, by: x.actorId ? who[x.actorId] ?? "Someone" : "System" }))}
             now={now}
           />
 
@@ -260,14 +265,13 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
               leadId={lead.id}
               stages={sts}
               current={st}
-              templates={cfg.followUpTemplates}
               reasons={cfg.closeReasons}
               hasFollowUp={!!lead.nextFollowUpAt}
               calling={isCalling(phase)}
               defaultTab={phase === "admitted" || phase === "enrolled" || phase === "closed" ? "note" : "call"}
             />
           ) : null}
-          {!feesMatter && (phase === "counsel" || apps.length || docs.length || appts.length) ? admission : null}
+          {!feesMatter && (st.key === "counselling_completed" || apps.length || docs.length || appts.length) ? admission : null}
 
           <section className="rounded-xl border bg-card p-4 shadow-card sm:p-5" aria-labelledby="tl-h">
             <div className="mb-4 flex items-center justify-between">

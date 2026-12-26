@@ -14,6 +14,8 @@ import { isMaskedPhone } from "../src/lib/format.ts";
 process.env.DATABASE_URL ??= "postgres://crm:crm@localhost:5432/crm_test";
 let db: DB;
 const cfg = structuredClone(DEFAULT_SETTINGS);
+// These tests are about routing and timing, not sign-in (tests/presence.test.ts covers that).
+cfg.distribution.onlySignedIn = false;
 const reset = async () => {
   db ??= await getDb();
   await db.execute(sql`truncate notifications, activities, intake_events, leads, settings, team_members, teams restart identity cascade`);

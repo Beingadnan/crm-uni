@@ -445,7 +445,7 @@ export async function noAnswerAction(leadId: string): Promise<ActionState> {
   const { me, db } = await requireMember();
   return run(async () => {
     if (typeof leadId !== "string" || !/^[0-9a-f-]{36}$/i.test(leadId)) throw new ActionError("Unknown lead");
-    const r = await logCall(db, me, { leadId, outcome: "not_answered" }, await getSettings(db));
+    const r = await logCall(db, me, { leadId, outcome: "not_answered", note: "Rang, no answer (quick button)" }, await getSettings(db));
     touched(leadId);
     revalidatePath("/follow-ups");
     revalidatePath("/today");

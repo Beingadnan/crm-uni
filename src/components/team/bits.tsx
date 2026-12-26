@@ -3,7 +3,7 @@ import type { DayStat, Flag, Presence } from "@/lib/monitor";
 import { PRESENCE_LABEL, fmtMins } from "@/lib/monitor";
 import { cn } from "@/lib/utils";
 
-const PRESENCE_HUE: Record<Presence, number> = { active: 150, idle: 30, not_started: 15, break: 70, meeting: 200, off_shift: 250, on_leave: 280, inactive: 250 };
+const PRESENCE_HUE: Record<Presence, number> = { active: 150, idle: 30, not_started: 15, signed_out: 0, break: 70, meeting: 200, off_shift: 250, on_leave: 280, inactive: 250 };
 
 export function PresencePill({ state, mins, className }: { state: Presence; mins: number; className?: string }) {
   const text =
@@ -17,7 +17,9 @@ export function PresencePill({ state, mins, className }: { state: Presence; mins
           ? mins
             ? `Not started (${fmtMins(mins)} into shift)`
             : "Not started"
-          : state === "break" || state === "meeting"
+          : state === "signed_out"
+            ? `Not signed in, no leads${mins ? ` (${fmtMins(mins)} into shift)` : ""}`
+            : state === "break" || state === "meeting"
             ? `${PRESENCE_LABEL[state]}${mins ? `, ${fmtMins(mins)}` : ""}`
             : PRESENCE_LABEL[state];
   return (

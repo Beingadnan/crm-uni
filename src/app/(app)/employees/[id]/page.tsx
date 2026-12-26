@@ -83,7 +83,7 @@ export default async function EmployeeDay({
   const to = new Date(from.getTime() + 86_400_000);
   const cfg = await getSettings(db);
   const s = (await dayStats(db, [p], day, now)).get(p.id)!;
-  const pr = isToday ? presenceOf(p, s, cfg.monitoring, now) : null;
+  const pr = isToday ? presenceOf(p, s, cfg.monitoring, now, cfg.distribution.onlySignedIn ?? true) : null;
   const flags = flagsFor(
     s,
     pr ?? { state: "off_shift", mins: 0 },

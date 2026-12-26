@@ -116,3 +116,4 @@ export function addShiftMinutes(s: Shift, from: Date, minutes: number): Date {
   }
   return new Date(from.getTime() + minutes * MIN);
 }
+

@@ -18,13 +18,27 @@ export const CallLink = forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes
         ref={ref}
         href={hidden ? "#" : `tel:+91${phone}`}
         onClick={(e) => {
-          markCalling(leadId, name, false);
           onClick?.(e);
-          if (!hidden) return;
-          // Hidden number: fetch this one number, then dial it.
+          if (!hidden) {
+            // Quick Call by Callyzer puts its button beside the number on this page: press that,
+            // so the call goes out from the work phone. Without the extension, the tel: link dials.
+            if (pressQuickCall(leadId)) {
+              e.preventDefault();
+              markCalling(leadId, name, true);
+            } else markCalling(leadId, name, false);
+            return;
+          }
+          // Hidden number: fetch this one number; once it shows, the extension can see it.
           e.preventDefault();
           void fullPhone(leadId, phone).then((full) => {
-            if (full) window.location.href = `tel:+91${full}`;
+            if (!full) return;
+            window.setTimeout(() => {
+              if (pressQuickCall(leadId)) markCalling(leadId, name, true);
+              else {
+                markCalling(leadId, name, false);
+                window.location.href = `tel:+91${full}`;
+              }
+            }, 900);
           });
         }}
         {...rest}
@@ -58,4 +72,21 @@ export function takeCalling(): { leadId: string; name: string; at: number } | nu
   } catch {
     return null;
   }
+}
+
+/**
+ * Press the Quick Call by Callyzer button the extension added beside this student's number
+ * (see PhoneText). Anything inside the number's box that the CRM did not draw is the extension's.
+ * Returns false when the extension isn't there, so the caller falls back to a tel: link.
+ */
+export function pressQuickCall(leadId: string): boolean {
+  for (const box of document.querySelectorAll<HTMLElement>(`[data-call-lead="${CSS.escape(leadId)}"]`)) {
+    const own = box.querySelector("a[data-own-tel]");
+    const foreign = [...box.querySelectorAll<HTMLElement>("*")].find((el) => el !== own && !el.hasAttribute("data-own"));
+    if (foreign) {
+      foreign.click();
+      return true;
+    }
+  }
+  return false;
 }

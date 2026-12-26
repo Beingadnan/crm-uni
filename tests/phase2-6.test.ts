@@ -31,6 +31,7 @@ import { runTick } from "../src/lib/tick.ts";
 process.env.DATABASE_URL ??= "postgres://crm:crm@localhost:5432/crm_test";
 let db: DB;
 const base: CrmSettings = structuredClone(DEFAULT_SETTINGS);
+base.distribution.onlySignedIn = false;
 base.distribution.maxUncalled = 0; // these tests check the modes, not the per-person limit
 const MON_11 = istAt(new Date("2026-12-21T06:00:00Z"), 11 * 60);
 const shift = { workStart: "00:00", workEnd: "23:59", workDays: [0, 1, 2, 3, 4, 5, 6] };
@@ -135,7 +136,7 @@ describe("duplicates", () => {
     const c = await member("Asha");
     const keep = await add(base, { email: null, city: null, phone: "9811111111" });
     const drop = await add(base, { email: "x@example.test", city: "Pune", phone: "9822222222" });
-    await logCall(db, c, { leadId: drop, outcome: "spoke", statusKey: "interested", followUpAt: new Date(MON_11.getTime() + 86_400_000) }, base, MON_11);
+    await logCall(db, c, { leadId: drop, outcome: "spoke", note: "Talked about the course", statusKey: "interested", followUpAt: new Date(MON_11.getTime() + 86_400_000) }, base, MON_11);
     await assert.rejects(mergeLeads(db, c, keep, drop), ActionError); // counsellors can't merge
     await mergeLeads(db, admin, keep, drop);
     const all = await db.select().from(leads);

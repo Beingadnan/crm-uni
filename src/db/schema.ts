@@ -196,6 +196,11 @@ export const teamMembers = pgTable(
     /** What they said they're doing: on a break or in a meeting is not idle. */
     availability: availabilityEnum("availability").notNull().default("available"),
     availabilitySince: ts("availability_since"),
+    /**
+     * When they last signed in. Counts for today's shift only: once their shift end passes they are
+     * signed out and get no new leads until they sign in again (see lib/presence.ts).
+     */
+    signedInAt: ts("signed_in_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [

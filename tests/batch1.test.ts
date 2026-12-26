@@ -21,6 +21,8 @@ after(async () => {
 });
 
 const cfg: CrmSettings = structuredClone(DEFAULT_SETTINGS);
+// These tests are about routing and timing, not sign-in (tests/presence.test.ts covers that).
+cfg.distribution.onlySignedIn = false;
 const MON_11 = istAt(new Date("2026-12-21T06:00:00Z"), 11 * 60);
 const shift = { workStart: "00:00", workEnd: "23:59", workDays: [0, 1, 2, 3, 4, 5, 6] };
 let phoneN = 9700000000;
@@ -62,7 +64,7 @@ describe("reasons for lost leads", () => {
     assert.equal(await bulkStage(db, a, ids, "not_interested", MON_11), 0);
     assert.equal(await bulkStage(db, a, ids, "not_interested", MON_11, "Fees too high"), 2);
     const quiet = await add();
-    for (let i = 0; i < cfg.cadence.afterFailedCall.length + 1; i++) await logCall(db, a, { leadId: quiet, outcome: "not_answered" }, cfg, MON_11);
+    for (let i = 0; i < cfg.cadence.afterFailedCall.length + 1; i++) await logCall(db, a, { leadId: quiet, outcome: "not_answered", note: "Rang, no answer" }, cfg, MON_11);
     const q = await get(quiet);
     assert.equal(q.statusKey, cfg.cadence.closeStatus);
     assert.equal(q.closeReason, "No response after many tries");
@@ -85,7 +87,7 @@ describe("lead score", () => {
   test("actions and the tick keep stored scores fresh", async () => {
     const a = await member("Asha");
     const id = await add();
-    await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "interested", followUpAt: new Date(MON_11.getTime() + 86_400_000), priority: "high" }, cfg, MON_11);
+    await logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "interested", followUpAt: new Date(MON_11.getTime() + 86_400_000), priority: "high" }, cfg, MON_11);
     const after1 = (await get(id)).score;
     assert.ok(after1 >= 50, `score ${after1}`);
     await db.update(leads).set({ score: 0 }).where(eq(leads.id, id));
@@ -106,7 +108,7 @@ describe("monthly targets", () => {
     assert.equal(to.toISOString(), "2026-12-31T18:30:00.000Z");
     await saveTarget(db, a.id, month, 4, 200, MON_11, 0, 15, 6);
     const id = await add();
-    await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "contacted", followUpAt: new Date(MON_11.getTime() + 86_400_000) }, cfg, MON_11);
+    await logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "contacted", followUpAt: new Date(MON_11.getTime() + 86_400_000) }, cfg, MON_11);
     await changeStage(db, a, id, "admitted", new Date(MON_11.getTime() + 86_400_000), MON_11, { cfg });
     const [p] = await monthProgress(db, month, [a.id]);
     assert.deepEqual(p, { memberId: a.id, admissionsTarget: 4, callsTarget: 200, dailyCallsTarget: 0, dailyFollowUpsTarget: 15, applicationsTarget: 6, admissions: 1, calls: 1, applications: 0 });

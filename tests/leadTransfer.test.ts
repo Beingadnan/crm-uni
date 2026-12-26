@@ -13,6 +13,8 @@ import { runTick } from "../src/lib/tick.ts";
 process.env.DATABASE_URL ??= "postgres://crm:crm@localhost:5432/crm_test";
 let db: DB;
 const cfg: CrmSettings = structuredClone(DEFAULT_SETTINGS);
+// These tests are about routing and timing, not sign-in (tests/presence.test.ts covers that).
+cfg.distribution.onlySignedIn = false;
 cfg.distribution.maxUncalled = 0;
 cfg.sla.minutesPerLead = 3;
 cfg.sla.staleDays = 3;
@@ -74,7 +76,7 @@ describe("3-minute first-call rule", () => {
     assert.equal(meta.to, b.id);
     assert.equal(meta.prevAssignedAt, at(0).toISOString());
     // The old owner can't log on it any more.
-    await assert.rejects(logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "contacted", followUpAt: days(1) }, cfg, at(5)), ActionError);
+    await assert.rejects(logCall(db, a, { leadId: id, outcome: "spoke", note: "Talked about the course", statusKey: "contacted", followUpAt: days(1) }, cfg, at(5)), ActionError);
   });
 
   test("a note or stage change without a call does not count as calling", async () => {
@@ -113,7 +115,7 @@ describe("3-minute first-call rule", () => {
     const ids: string[] = [];
     for (let i = 0; i < 10; i++) ids.push(await give(a, at(0)));
     for (const id of ids) assert.equal((await get(id)).callDeadlineAt?.getTime(), at(30).getTime());
-    for (const id of ids.slice(0, 7)) await logCall(db, a, { leadId: id, outcome: "busy" }, cfg, at(20));
+    for (const id of ids.slice(0, 7)) await logCall(db, a, { leadId: id, outcome: "busy", note: "Rang, no answer" }, cfg, at(20));
     await runTick(db, cfg, at(29));
     assert.equal((await Promise.all(ids.map(get))).filter((l) => l.ownerId === a.id).length, 10);
     await runTick(db, cfg, at(31));
@@ -178,7 +180,7 @@ describe("3-minute first-call rule", () => {
     const a = await member("Asha");
     await member("Bilal");
     const id = await give(a, at(0));
-    await logCall(db, a, { leadId: id, outcome: "switched_off" }, cfg, at(3));
+    await logCall(db, a, { leadId: id, outcome: "switched_off", note: "Rang, no answer" }, cfg, at(3));
     await runTick(db, cfg, at(3));
     assert.equal((await get(id)).ownerId, a.id);
   });
@@ -249,7 +251,7 @@ describe("3-day no-work rule", () => {
     const a = await member("Asha");
     await member("Bilal");
     const id = await give(a, at(0));
-    await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "interested", followUpAt: days(1), note: "Keen" }, cfg, at(1));
+    await logCall(db, a, { leadId: id, outcome: "spoke", statusKey: "interested", followUpAt: days(1), note: "Keen to join" }, cfg, at(1));
     await runTick(db, cfg, days(5));
     assert.equal((await get(id)).ownerId, a.id);
   });

@@ -78,6 +78,13 @@
       "when": 1798281162622,
       "tag": "0010_junk_outcome",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798283897560,
+      "tag": "0011_signed_in",
+      "breakpoints": true
     }
   ]
 }

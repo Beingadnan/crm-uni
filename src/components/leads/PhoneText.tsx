@@ -21,6 +21,7 @@ export function PhoneText({ phone, leadId, name, className }: { phone: string; l
     <span
       className={cn("inline-flex items-center gap-1 tabular", className)}
       data-phone={hidden ? undefined : `+91${real}`}
+      data-call-lead={leadId}
       onClickCapture={(e) => {
         if (!leadId) return;
         // Our own tel: link is handled like the Call button; anything else here is the extension's button.

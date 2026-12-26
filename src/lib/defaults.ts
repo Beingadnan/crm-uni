@@ -96,6 +96,11 @@ export type CrmSettings = {
     mode: DistributionMode;
     /** Prefer people on shift; if nobody is on shift, still assign and set the first call for their shift start. */
     preferOnShift: boolean;
+    /**
+     * Only people signed in for today's shift get new leads; others wait in Unassigned for the first
+     * one to sign in. Off: every active person gets leads, signed in or not (the old behaviour).
+     */
+    onlySignedIn?: boolean;
     /** Backup people who get the lead when nobody else can (all on leave, full or off). */
     fallbackIds: string[];
     /** Most new, not-yet-called leads one person holds at a time; 0 = no limit. */
@@ -153,7 +158,7 @@ export type CrmSettings = {
 };
 
 export const DEFAULT_SETTINGS: CrmSettings = {
-  distribution: { mode: "round_robin", preferOnShift: true, fallbackIds: [], maxUncalled: 15 },
+  distribution: { mode: "round_robin", preferOnShift: true, onlySignedIn: true, fallbackIds: [], maxUncalled: 15 },
   duplicates: { mergeOnEmail: false, flagSameName: true },
   customFields: [],
   campuses: [],

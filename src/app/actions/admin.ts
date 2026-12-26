@@ -139,7 +139,7 @@ export async function saveGeneralAction(_: ActionState, f: FormData): Promise<Ac
     const v = generalSchema.safeParse(Object.fromEntries(Object.keys(generalSchema.shape).map((k) => [k, str(f, k)])));
     if (!v.success) throw new ActionError("Check the fields");
     const fallbackIds = f.getAll("fallbackIds").map(String).filter(uuid).slice(0, 20);
-    await saveSetting(db, "distribution", { mode: v.data.mode, preferOnShift: f.get("preferOnShift") === "on", fallbackIds, maxUncalled: v.data.maxUncalled });
+    await saveSetting(db, "distribution", { mode: v.data.mode, preferOnShift: f.get("preferOnShift") === "on", onlySignedIn: f.get("onlySignedIn") === "on", fallbackIds, maxUncalled: v.data.maxUncalled });
     await saveSetting(db, "duplicates", { mergeOnEmail: f.get("mergeOnEmail") === "on", flagSameName: f.get("flagSameName") === "on" });
     await saveSetting(db, "sla", { firstCallMinutes: v.data.firstCallMinutes, reassignAfterMinutes: v.data.reassignAfterMinutes, minutesPerLead: v.data.minutesPerLead, staleDays: v.data.staleDays });
     await saveSetting(db, "reEnquiry", { reopenClosed: f.get("reopenClosed") === "on" });

@@ -73,19 +73,9 @@ export async function runTick(db: DB, cfg: CrmSettings, now = new Date()) {
       }
     }
 
-    const unassigned = await tx
-      .select({ lead: leads })
-      .from(leads)
-      .innerJoin(statuses, eq(statuses.key, leads.statusKey))
-      .where(and(isNull(leads.ownerId), eq(statuses.isClosed, false), gt(leads.createdAt, new Date(now.getTime() - 30 * 86_400_000))))
-      .orderBy(leads.createdAt)
-      .limit(200);
-    for (const { lead } of unassigned) {
-      if (await assignLead(tx, lead, cfg, now, { reason: "was waiting" })) {
-        assigned++;
-        newlyAssigned.push(lead.id);
-      } else break; // nobody can take more right now
-    }
+    const given = await giveWaitingLeads(tx, cfg, now);
+    assigned += given.length;
+    newlyAssigned.push(...given);
   });
 
   // Follow-ups that just came due remind their owner once (only recent ones, never a flood of old ones).
@@ -122,9 +112,29 @@ export async function runTick(db: DB, cfg: CrmSettings, now = new Date()) {
   for (const id of newlyAssigned) await fireEvent(db, "lead_assigned", id, { cfg, now });
   const automated = await runTimedAutomations(db, cfg, now);
   const rescored = await rescoreAll(db, now);
-  const monitored = await runMonitoring(db, cfg.monitoring, now);
+  const monitored = await runMonitoring(db, cfg.monitoring, now, cfg.distribution.onlySignedIn ?? true);
   const taskReminders = await remindTasks(db, now);
   const deadlineReminders = await remindDeadlines(db, now);
 
   return { late, reassigned, assigned, reminders: dueRows.length + soon.length, automated, rescored, taskReminders, deadlineReminders, ...monitored };
+}
+
+/**
+ * Gives leads waiting in Unassigned (last 30 days, oldest first) to whoever can take them now.
+ * Call inside a transaction that holds the assign lock. Returns the ids of the leads given out.
+ */
+export async function giveWaitingLeads(tx: DB, cfg: CrmSettings, now: Date): Promise<string[]> {
+  const unassigned = await tx
+    .select({ lead: leads })
+    .from(leads)
+    .innerJoin(statuses, eq(statuses.key, leads.statusKey))
+    .where(and(isNull(leads.ownerId), eq(statuses.isClosed, false), gt(leads.createdAt, new Date(now.getTime() - 30 * 86_400_000))))
+    .orderBy(leads.createdAt)
+    .limit(200);
+  const given: string[] = [];
+  for (const { lead } of unassigned) {
+    if (await assignLead(tx, lead, cfg, now, { reason: "was waiting" })) given.push(lead.id);
+    else break; // nobody can take more right now
+  }
+  return given;
 }
