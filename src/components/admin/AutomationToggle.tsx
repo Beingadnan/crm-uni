@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { toggleAutomationAction } from "@/app/actions/admissions";
 import { useToastState } from "@/components/common/useToastState";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ export function AutomationToggle({ id, enabled, name }: { id: string; enabled: b
           const fd = new FormData();
           fd.set("id", id);
           fd.set("enabled", v ? "on" : "off");
-          act(fd);
+          startTransition(() => act(fd));
         }}
       />
       <form

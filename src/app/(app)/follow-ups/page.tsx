@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { leads, statuses, teamMembers } from "@/db/schema";
 import { leadScope } from "@/lib/leadActions";
 import { can } from "@/lib/permissions";
-import { redactLead, seesSource } from "@/lib/sourceAccess";
+import { maskLead, redactLead, seesPhone, seesSource } from "@/lib/sourceAccess";
 import { requireMember } from "@/lib/server/session";
 import { getSettings } from "@/lib/settings";
 import { istAt, startOfIstDay } from "@/lib/time";
@@ -96,7 +96,7 @@ export default async function FollowUps({ searchParams }: { searchParams: Promis
           {rows.map(({ lead, st }) => (
             <LeadCard
               key={lead.id}
-              lead={redactLead(lead, seesSource(me))}
+              lead={maskLead(redactLead(lead, seesSource(me)), seesPhone(me))}
               stage={st}
               now={now}
               messages={cfg.messageTemplates}

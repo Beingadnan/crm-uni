@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  Trash2,
   BadgeIndianRupee,
   UserPlus,
   User,
@@ -43,6 +44,7 @@ const ICONS: Record<string, LucideIcon> = {
   sun: Sun,
   users: Users,
   "user-round": UserRound,
+  "trash-2": Trash2,
   "alarm-clock": AlarmClock,
   kanban: Kanban,
   megaphone: Megaphone,
@@ -85,7 +87,8 @@ const ITEM_HUE: Record<string, number> = {
   "/pipeline": 305,
   "/calendar": 190,
   "/applications": 255,
-  "/students": 145,
+  "/admissions": 145,
+  "/junk": 15,
   "/automation": 60,
   "/partners": 160,
   "/campaigns": 340,

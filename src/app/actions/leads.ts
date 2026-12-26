@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { activities, leads, outcomeEnum, sourceEnum, statuses, teamMembers } from "@/db/schema";
+import { activities, auditLog, leads, outcomeEnum, sourceEnum, statuses, teamMembers } from "@/db/schema";
+import { seesPhone } from "@/lib/sourceAccess";
 import { fromLocalInput, snoozeTime } from "@/lib/format";
 import { intakeLead } from "@/lib/intake";
 import {
@@ -159,19 +160,21 @@ export async function editLeadAction(_: ActionState, f: FormData): Promise<Actio
     if (!v.success) throw new ActionError("Check the fields");
     const email = v.data.email ? normalizeEmail(v.data.email) : null;
     if (v.data.email && !email) throw new ActionError("That email doesn't look right");
+    // Only people who see numbers can change them (counsellors see them hidden and can't edit them).
+    const phoneEdit = seesPhone(me);
     let phone = lead.phone;
-    const newPhone = str(f, "phone");
+    const newPhone = phoneEdit ? str(f, "phone") : "";
     if (newPhone && normalizePhone(newPhone) !== lead.phone) {
       phone = normalizePhone(newPhone);
       if (!phone) throw new ActionError("That mobile number doesn't look right");
       const [clash] = await db.select({ ref: leads.ref }).from(leads).where(eq(leads.phone, phone));
       if (clash) throw new ActionError(`That number already belongs to lead #${clash.ref}`);
     }
-    const waRaw = str(f, "whatsapp");
-    const whatsapp = waRaw ? normalizePhone(waRaw) : null;
+    const waRaw = phoneEdit ? str(f, "whatsapp") : "";
+    const whatsapp = phoneEdit ? (waRaw ? normalizePhone(waRaw) : null) : lead.whatsapp;
     if (waRaw && !whatsapp) throw new ActionError("That WhatsApp number doesn't look right");
-    const pRaw = str(f, "parentPhone");
-    const parentPhone = pRaw ? normalizePhone(pRaw) : null;
+    const pRaw = phoneEdit ? str(f, "parentPhone") : "";
+    const parentPhone = phoneEdit ? (pRaw ? normalizePhone(pRaw) : null) : lead.parentPhone;
     if (pRaw && !parentPhone) throw new ActionError("The parent's number doesn't look right");
     const cfg = await getSettings(db);
     const custom: Record<string, string> = { ...lead.custom };
@@ -449,4 +452,32 @@ export async function noAnswerAction(leadId: string): Promise<ActionState> {
     if (!r.nextFollowUpAt) return "Saved. No answer after the last try, so the lead is closed.";
     return `Saved. Next try ${r.nextFollowUpAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "numeric", minute: "2-digit" })}`;
   });
+}
+
+
+/**
+ * One student's full number for someone who sees numbers hidden: only for a student they can see
+ * and work on, at most 120 a hour, and every reveal is in the audit log.
+ */
+export async function revealPhoneAction(leadId: string, which: "phone" | "whatsapp"): Promise<{ phone?: string; error?: string }> {
+  const { me, db } = await requireMember();
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(leadId)) throw new ActionError("Unknown student");
+    const lead = await getLeadFor(db, me, leadId);
+    if (!seesPhone(me)) {
+      if (!can(me, "leads.edit")) throw new ActionError("Your role can't call students");
+      const [{ n }] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(auditLog)
+        .where(and(eq(auditLog.actorId, me.id), eq(auditLog.action, "lead.phone_revealed"), gte(auditLog.createdAt, new Date(Date.now() - 3_600_000))));
+      if (n >= 120) throw new ActionError("Too many numbers opened this hour. Ask your team leader.");
+      await audit(db, me, "lead.phone_revealed", "lead", lead.id, { which });
+    }
+    const phone = which === "whatsapp" ? (lead.whatsapp ?? lead.phone) : lead.phone;
+    if (!phone) throw new ActionError("No number saved for this student");
+    return { phone };
+  } catch (e) {
+    if (e instanceof ActionError) return { error: e.message };
+    throw e;
+  }
 }

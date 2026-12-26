@@ -10,6 +10,7 @@ import { runMonitoring } from "./monitor.ts";
 import { remindTasks } from "./tasks.ts";
 import { remindDeadlines } from "./admissions.ts";
 import { shiftMinutesBetween } from "./time.ts";
+import { runTransfers } from "./leadTransfer.ts";
 
 const timeFmt = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
 
@@ -27,6 +28,11 @@ export async function runTick(db: DB, cfg: CrmSettings, now = new Date()) {
     const tx = txRaw as unknown as DB;
     await takeAssignLock(tx);
 
+    // First-call deadlines and the 3-day no-work rule (leadTransfer.ts), before anything else.
+    const perCall = cfg.sla.minutesPerLead ?? 0;
+    const moved = await runTransfers(tx, cfg, now);
+    reassigned += moved.callTime + moved.noWork + moved.unassigned;
+
     const waiting = await tx
       .select({ lead: leads, owner: teamMembers })
       .from(leads)
@@ -36,7 +42,7 @@ export async function runTick(db: DB, cfg: CrmSettings, now = new Date()) {
 
     for (const { lead, owner } of waiting) {
       const mins = shiftMinutesBetween(owner, lead.assignedAt!, now);
-      const reassignAfter = cfg.sla.reassignAfterMinutes;
+      const reassignAfter = perCall > 0 ? 0 : cfg.sla.reassignAfterMinutes;
       if (!owner.active || (reassignAfter > 0 && mins >= reassignAfter)) {
         const to = await assignLead(tx, lead, cfg, now, {
           reason: owner.active ? `not called in ${mins} min` : `${owner.name} is inactive`,

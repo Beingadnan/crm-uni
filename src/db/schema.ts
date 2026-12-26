@@ -72,6 +72,7 @@ export const outcomeEnum = pgEnum("call_outcome", [
   "busy",
   "switched_off",
   "wrong_number",
+  "junk",
   "spoke",
 ]);
 
@@ -292,6 +293,14 @@ export const leads = pgTable(
     lastActivityAt: ts("last_activity_at"),
     nextFollowUpAt: ts("next_follow_up_at"),
     attempts: smallint("attempts").notNull().default(0),
+    /** First-call clock for the current owner: the call must be logged by this time or the lead moves on. */
+    callDeadlineAt: ts("call_deadline_at"),
+    /** When the current owner logged their first call (reset on every new owner). */
+    firstCallAt: ts("first_call_at"),
+    /** Last real work on the lead (a call with a new result or remark, a stage change, an appointment, an application). */
+    lastWorkAt: ts("last_work_at"),
+    /** When the lead last moved on its own for lack of work. */
+    autoTransferredAt: ts("auto_transferred_at"),
     priority: priorityEnum("priority").notNull().default("medium"),
     /** Student agreed to be contacted (website consent box or form terms). */
     consent: boolean("consent").notNull().default(false),
@@ -316,6 +325,8 @@ export const leads = pgTable(
     index("leads_partner_idx").on(t.partnerId),
     index("leads_score_idx").on(t.score),
     index("leads_tags_idx").using("gin", t.tags),
+    index("leads_call_deadline_idx").on(t.callDeadlineAt).where(sql`${t.firstCallAt} is null and ${t.ownerId} is not null`),
+    index("leads_work_idx").on(t.ownerId, t.lastWorkAt),
   ],
 );
 

@@ -64,6 +64,20 @@
       "when": 1798271471050,
       "tag": "0008_module_gaps",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798279403413,
+      "tag": "0009_lead_clock",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798281162622,
+      "tag": "0010_junk_outcome",
+      "breakpoints": true
     }
   ]
 }

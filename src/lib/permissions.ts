@@ -14,6 +14,7 @@ export const PERMISSIONS = {
   "campaigns.view": "See campaign results",
   "team.manage": "Add and edit employees and teams",
   "leads.view_source": "See where leads came from (source, campaign, ad, spend)",
+  "leads.view_phone": "See full phone numbers (others see them hidden until they press Call)",
   "partners.view": "See partners and their students",
   "partners.manage": "Add and edit partners",
   "payments.manage": "Record fees and pay partner commission",
@@ -39,7 +40,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   super_admin: ALL_PERMISSIONS,
-  admin: ALL_PERMISSIONS.filter((p) => p !== "leads.view_source"), // lead source is the owner's only, unless granted
+  admin: ALL_PERMISSIONS.filter((p) => p !== "leads.view_source"), // lead source is the owner's only, unless granted; admins see phone numbers
   director: ["leads.view_all", "leads.export", "reports.view", "campaigns.view", "partners.view"],
   branch_manager: ["leads.view_branch", "leads.edit", "leads.assign", "leads.import", "leads.export", "reports.view", "campaigns.view", "partners.view"],
   team_leader: ["leads.view_team", "leads.edit", "leads.assign", "leads.delete", "reports.view"],

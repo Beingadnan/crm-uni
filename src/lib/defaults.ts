@@ -43,6 +43,8 @@ export const DEFAULT_STATUSES: Status[] = [
   O("lost", "Lost", 23, { ...C, needsReason: true }),
   O("duplicate", "Duplicate", 24, { isJunk: true, tone: "bad", aliases: ["Duplicate"] }),
   O("invalid", "Invalid / Wrong number", 25, { isJunk: true, tone: "bad", aliases: ["Wrong number (junk)", "Never enquired (junk)"] }),
+  // Junk: put aside; counsellors can call these when they have time. Never moves on its own.
+  O("junk", "Junk", 27, { isJunk: true, tone: "bad", aliases: ["Junk"] }),
   // Future intake keeps a far-off follow-up instead of closing.
   st("future_intake", "Future Intake", 26, "outcome", { nextAction: "Call before the next intake opens", ...C, needsFollowUp: true, aliases: ["Interested - later"] }),
 ];
@@ -124,8 +126,12 @@ export type CrmSettings = {
   sla: {
     /** Minutes (counted from when the lead reaches the counsellor's shift) for the first call. */
     firstCallMinutes: number;
-    /** Hand the lead to the next person when the first call is this late. 0 = never. */
+    /** Hand the lead to the next person when the first call is this late. 0 = never. Used when minutesPerLead is 0. */
     reassignAfterMinutes: number;
+    /** Working minutes a counsellor gets per lead they receive; leads still not called when the time is up move on. 0 = off. */
+    minutesPerLead: number;
+    /** A called lead with no work from its counsellor for this many days (and no follow-up still ahead) moves on. 0 = off. */
+    staleDays: number;
   };
   cadence: {
     afterFailedCall: CadenceStep[];
@@ -168,7 +174,7 @@ export const DEFAULT_SETTINGS: CrmSettings = {
   holidays: [],
   business: { name: "Success Mentorix", email: "", phone: "", whatsapp: "", website: "https://www.successmentorix.com", address: "", gstin: "" },
   documentTypes: ["10th marksheet", "12th marksheet", "Graduation marksheet", "Photo ID (Aadhaar or PAN)", "Passport-size photo"],
-  sla: { firstCallMinutes: 15, reassignAfterMinutes: 180 },
+  sla: { firstCallMinutes: 15, reassignAfterMinutes: 180, minutesPerLead: 3, staleDays: 3 },
   cadence: {
     afterFailedCall: [
       { minutes: 60 },

@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { NoAnswerButton } from "./NoAnswerButton";
 import { SnoozeMenu } from "./SnoozeMenu";
 import { CallLink } from "./CallLink";
+import { PhoneText } from "./PhoneText";
 import { WhatsAppButton } from "./WhatsAppButton";
 
 export function filledMessages(messages: { name: string; text: string }[], lead: Lead, counsellor: string) {
@@ -104,6 +105,7 @@ export function LeadCard({
             </CallLink>
           </Button>
         ) : null}
+        {lead.phone ? <PhoneText phone={lead.phone} leadId={lead.id} name={lead.name} className="text-sm text-muted-foreground" /> : null}
         {canEdit ? <WhatsAppButton leadId={lead.id} phone={lead.whatsapp ?? lead.phone} messages={filledMessages(messages, lead, counsellor)} size="sm" compact /> : null}
         {canEdit ? (
           <Button asChild size="sm" variant="outline" className="h-8">
@@ -169,10 +171,11 @@ export function NextUpCard({
           {lead.phone ? (
             <Button asChild size="lg" className="bg-success text-white hover:bg-success/90">
               <CallLink phone={lead.phone} leadId={lead.id} name={lead.name}>
-                <Phone /> Call +91 {lead.phone.slice(0, 5)} {lead.phone.slice(5)}
+                <Phone /> Call
               </CallLink>
             </Button>
           ) : null}
+          {lead.phone ? <PhoneText phone={lead.phone} leadId={lead.id} name={lead.name} className="text-base font-semibold" /> : null}
           {canEdit ? <WhatsAppButton leadId={lead.id} phone={lead.whatsapp ?? lead.phone} messages={filledMessages(messages, lead, counsellor)} /> : null}
           {canEdit ? (
             <Button asChild variant="outline">

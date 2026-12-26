@@ -221,6 +221,7 @@ async function createLead(
         .set({ ownerId: m.id, assignedAt: now, nextFollowUpAt: nextShiftStart(m, now), ...(stillNew ? { statusKey: "assigned" } : {}) })
         .where(eq(leads.id, lead.id));
       await tx.insert(activities).values({ leadId: lead.id, actorId: ctx.actorId ?? null, type: "assigned", body: `Given to ${m.name}`, meta: { to: m.id }, createdAt: now });
+      await startCallClock(tx, lead.id, m, ctx.cfg, now);
       ownerId = m.id;
     }
   }
@@ -307,6 +308,7 @@ async function repeatEnquiry(
 
 export { SOURCE_LABEL } from "./sources.ts";
 import { SOURCE_LABEL } from "./sources.ts";
+import { startCallClock } from "./callClock.ts";
 
 export function sourceLabel(s: LeadSource) {
   return SOURCE_LABEL[s];

@@ -97,3 +97,22 @@ export function shiftMinutesBetween(s: Shift, from: Date, to: Date): number {
   }
   return Math.round(total);
 }
+
+/** The moment `minutes` working minutes after `from` (skips off-shift time, days off and holidays). */
+export function addShiftMinutes(s: Shift, from: Date, minutes: number): Date {
+  const start = hhmm(s.workStart);
+  const end = hhmm(s.workEnd);
+  let left = minutes;
+  for (let i = 0; i < 30; i++) {
+    const dayStart = istAt(from, 0, i);
+    const noon = new Date(dayStart.getTime() + 12 * 60 * MIN);
+    if (!s.workDays.includes(ist(noon).dow) || isHoliday(noon)) continue;
+    const a = Math.max(from.getTime(), dayStart.getTime() + start * MIN);
+    const b = dayStart.getTime() + end * MIN;
+    if (b <= a) continue;
+    const avail = (b - a) / MIN;
+    if (left <= avail) return new Date(a + left * MIN);
+    left -= avail;
+  }
+  return new Date(from.getTime() + minutes * MIN);
+}

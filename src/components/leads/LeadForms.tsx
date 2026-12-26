@@ -24,12 +24,14 @@ export function LogCallForm({
   current,
   templates,
   reasons,
+  calling = true,
 }: {
   leadId: string;
   stages: Status[];
   current: Status;
   templates: CrmSettings["followUpTemplates"];
   reasons: string[];
+  calling?: boolean;
 }) {
   const [outcome, setOutcome] = useState("");
   const [stage, setStage] = useState("");
@@ -64,13 +66,13 @@ export function LogCallForm({
   }, [note, outcome, draftKey]);
   // Remembered per browser: after saving, open the next student in the queue.
   const nextBox = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  const applyNextPref = () => {
     try {
-      if (nextBox.current && localStorage.getItem("crm.nextAfterCall") === "0") nextBox.current.checked = false;
+      if (nextBox.current) nextBox.current.checked = localStorage.getItem("crm.nextAfterCall") !== "0";
     } catch {
       /* storage blocked: keep the default */
     }
-  }, []);
+  };
   const toggleNext = (v: boolean) => {
     try {
       localStorage.setItem("crm.nextAfterCall", v ? "1" : "0");
@@ -100,6 +102,8 @@ export function LogCallForm({
     }
     return r;
   }, null);
+  // The form clears itself after a save; keep this person's "open my next student" choice.
+  useEffect(applyNextPref, [s]);
   useToastState(s);
   const choices = stages.filter((x) => x.active && x.isContacted);
   const picked = stages.find((x) => x.key === (stage || (current.isContacted ? current.key : "contacted")));
@@ -109,13 +113,14 @@ export function LogCallForm({
       <input type="hidden" name="leadId" value={leadId} />
       <fieldset>
         <legend className="mb-2 text-sm font-medium">How did the call go?</legend>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {Object.entries(OUTCOME_LABEL).map(([k, label]) => (
             <label
               key={k}
               className={cn(
                 "flex cursor-pointer items-center justify-center rounded-lg border px-2 py-2.5 text-center text-sm font-medium transition-colors hover:bg-accent has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
-                outcome === k && (k === "spoke" ? "border-success bg-success/10" : "border-primary bg-accent"),
+                k === "junk" && "border-destructive/40 text-destructive hover:bg-danger-soft",
+                outcome === k && (k === "spoke" ? "border-success bg-success/10" : k === "junk" ? "border-destructive bg-danger-soft" : "border-primary bg-accent"),
               )}
             >
               <input type="radio" name="outcome" value={k} required className="sr-only" checked={outcome === k} onChange={() => setOutcome(k)} />
@@ -133,6 +138,7 @@ export function LogCallForm({
         </p>
       ) : null}
       {outcome === "wrong_number" ? <p className="rounded-lg bg-accent px-3 py-2 text-sm">The lead will close as Invalid / Wrong number.</p> : null}
+      {outcome === "junk" ? <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm">The lead moves to Junk. You or anyone can call it again later from the Junk tab.</p> : null}
 
       {outcome === "spoke" ? (
         <>
@@ -216,6 +222,8 @@ export function LogCallForm({
       <Field label="Note" hint="what they said, what they need">
         <Textarea name="note" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Write the important points from the call" />
       </Field>
+      {calling ? (
+      <>
       <label className="flex items-center gap-2 text-sm text-muted-foreground">
         <input type="checkbox" checked={askHelp} onChange={(e) => setAskHelp(e.target.checked)} className="size-4 accent-[var(--primary)]" />
         Needs senior help: ask my team leader after saving
@@ -224,6 +232,8 @@ export function LogCallForm({
         <input ref={nextBox} type="checkbox" defaultChecked onChange={(e) => toggleNext(e.target.checked)} className="size-4 accent-[var(--primary)]" />
         Open my next student after saving
       </label>
+      </>
+      ) : null}
       <Button type="submit" disabled={pending || !outcome} className="self-start">
         {pending ? "Saving…" : "Save call"}
       </Button>

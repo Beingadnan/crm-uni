@@ -20,6 +20,7 @@ import { assignLead, takeAssignLock } from "./assign.ts";
 import type { CrmSettings } from "./defaults.ts";
 import { notify, supervisorsOf } from "./notify.ts";
 import { getSettings } from "./settings.ts";
+import { startCallClock } from "./callClock.ts";
 
 export const TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   lead_created: "A new lead arrives",
@@ -171,6 +172,7 @@ async function runActions(db: DB, a: Automation, leadId: string, cfg: CrmSetting
             if (!m) throw new Error("The person to give it to is no longer active");
             if (m.id === lead.ownerId) break;
             await tx.update(leads).set({ ownerId: m.id, assignedAt: now, slaAlertedAt: null, updatedAt: now }).where(eq(leads.id, leadId));
+            await startCallClock(tx, leadId, m, cfg, now);
             await tx.insert(activities).values({ leadId, type: "reassigned", body: `Given to ${m.name} (${a.name})`, meta: { to: m.id, from: lead.ownerId, automation: a.id }, createdAt: now });
             await notify(tx, [m.id], { type: "reassigned", leadId, title: `New lead: ${lead.name}`, body: a.name }, now);
             done.push(`given to ${m.name}`);

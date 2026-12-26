@@ -6,6 +6,7 @@ import { leads, notifications, statuses } from "@/db/schema";
 import { leadScope } from "@/lib/leadActions";
 import { normalizePhone } from "@/lib/phone";
 import { requireMember } from "@/lib/server/session";
+import { maskLead, seesPhone } from "@/lib/sourceAccess";
 
 export type SearchHit = { id: string; ref: number; name: string; phone: string | null; course: string | null; stage: string };
 
@@ -36,7 +37,7 @@ export async function searchLeads(q: string): Promise<SearchHit[]> {
     )
     .orderBy(desc(leads.lastEnquiryAt))
     .limit(12);
-  return rows;
+  return rows.map((r) => maskLead(r, seesPhone(me)));
 }
 
 export async function myNotifications() {

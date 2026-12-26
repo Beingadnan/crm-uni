@@ -91,8 +91,14 @@ export function GeneralForm({ cfg, people }: { cfg: CrmSettings; people: { id: s
         <Field label="Call new leads within" hint="working minutes">
           <Input name="firstCallMinutes" type="number" min={1} max={1440} defaultValue={cfg.sla.firstCallMinutes} />
         </Field>
-        <Field label="Not called? Move to the next person after" hint="working minutes, 0 = never (180 = 3 hours)">
+        <Field label="Minutes to call each new lead" hint="working minutes per lead; leads not called in time move on, 0 = off">
+          <Input name="minutesPerLead" type="number" min={0} max={60} defaultValue={cfg.sla.minutesPerLead} />
+        </Field>
+        <Field label="Not called? Move to the next person after" hint="working minutes; used only when the line above is 0">
           <Input name="reassignAfterMinutes" type="number" min={0} max={1440} defaultValue={cfg.sla.reassignAfterMinutes} />
+        </Field>
+        <Field label="No work on a lead? Move it after" hint="days without a call, note or stage change, when no follow-up is still ahead; 0 = off">
+          <Input name="staleDays" type="number" min={0} max={60} defaultValue={cfg.sla.staleDays} />
         </Field>
         <Field label="New leads one person holds at a time" hint="not yet called; 0 = no limit">
           <Input name="maxUncalled" type="number" min={0} max={500} defaultValue={cfg.distribution.maxUncalled ?? 0} />

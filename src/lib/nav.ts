@@ -24,8 +24,8 @@ export const worksLeads = (a: Actor, ownsOpenLeads = false) => {
  * Fixed menus for the two everyday roles, so each sees only what their job needs. Pages are still
  * protected on the server; this only decides what is in the menu.
  */
-const COUNSELLOR_MENU = ["/today", "/my-leads", "/follow-ups", "/tasks"];
-const LEADER_MENU = ["/team-today", "/leads", "/tasks", "/reports", "/announcements"];
+const COUNSELLOR_MENU = ["/today", "/my-leads", "/follow-ups", "/tasks", "/junk", "/admissions"];
+const LEADER_MENU = ["/team-today", "/leads", "/tasks", "/junk", "/admissions", "/reports", "/announcements"];
 
 /** The menu from the CRM plan (section 19). Only sections that are built, and only those the role may use. */
 const NAV: Def[] = [
@@ -37,10 +37,11 @@ const NAV: Def[] = [
   { href: "/my-leads", label: "My Leads", icon: "user-round", group: "Work", show: (a, o) => worksLeads(a, o) && (a.receivesLeads || can(a, "leads.view_own")) },
   { href: "/follow-ups", label: "Follow-Ups", icon: "alarm-clock", group: "Work", show: (a, o) => worksLeads(a, o) && any("leads.edit", "leads.view_own")(a) },
   { href: "/tasks", label: "Tasks", icon: "list-checks", group: "Work", show: (a) => a.role !== "partner" },
+  { href: "/junk", label: "Junk", icon: "trash-2", group: "Work", show: any("leads.edit", "leads.view_all", "leads.view_branch", "leads.view_team") },
   { href: "/calendar", label: "Calendar", icon: "calendar", group: "Work", show: any("leads.edit", "leads.view_own", "leads.view_team", "leads.view_branch", "leads.view_all") },
   { href: "/pipeline", label: "Admission Pipeline", icon: "kanban", group: "Work", show: () => true },
   { href: "/applications", label: "Applications", icon: "file-text", group: "Admissions", show: any("leads.edit", "leads.view_all", "leads.view_branch", "leads.view_team") },
-  { href: "/students", label: "Students", icon: "graduation-cap", group: "Admissions", show: any("leads.edit", "leads.view_all", "leads.view_branch", "leads.view_team", "payments.manage") },
+  { href: "/admissions", label: "Admissions", icon: "graduation-cap", group: "Admissions", show: any("leads.edit", "leads.view_all", "leads.view_branch", "leads.view_team", "payments.manage") },
   { href: "/campaigns", label: "Campaigns", icon: "megaphone", group: "Insights", show: (a) => can(a, "campaigns.view") && can(a, "leads.view_source") },
   { href: "/reports", label: "Reports & Analytics", icon: "chart-column", group: "Insights", show: any("reports.view") },
   { href: "/help", label: "Help Requests", icon: "life-buoy", group: "People", show: (a) => a.role !== "partner" && any("leads.assign", "team.manage")(a) },
@@ -65,6 +66,7 @@ const PARTNER_NAV: NavItem[] = [
 /** Labels that say whose leads you're looking at. */
 function labelFor(a: Actor, n: NavItem) {
   if (n.href === "/reports" && a.role === "team_leader") return "Team Performance";
+  if (n.href === "/admissions" && a.role === "counsellor") return "My Admissions";
   if (n.href !== "/leads") return n.label;
   if (can(a, "leads.view_all")) return "All Leads";
   if (can(a, "leads.view_branch")) return "Branch Leads";

@@ -1,10 +1,11 @@
 "use client";
 
-import { MessageCircle } from "lucide-react";
+import { WhatsAppIcon } from "@/components/common/WhatsAppIcon";
 import { whatsappAction } from "@/app/actions/leads";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { whatsappLink } from "@/lib/format";
+import { isMaskedPhone, whatsappLink } from "@/lib/format";
+import { fullPhone } from "./phoneReveal";
 
 /** Opens WhatsApp with a ready message the counsellor picks; the message is logged on the lead. */
 export function WhatsAppButton({
@@ -22,14 +23,25 @@ export function WhatsAppButton({
 }) {
   if (!phone) return null;
   const open = (text: string) => {
-    window.open(whatsappLink(phone, text) ?? "#", "_blank", "noopener,noreferrer");
     void whatsappAction(leadId, text);
+    if (!isMaskedPhone(phone)) {
+      window.open(whatsappLink(phone, text) ?? "#", "_blank", "noopener,noreferrer");
+      return;
+    }
+    // Hidden number: open the tab now (so the browser allows it), then point it at WhatsApp.
+    const w = window.open("about:blank", "_blank");
+    void fullPhone(leadId, phone, "whatsapp").then((full) => {
+      if (!w) return;
+      if (!full) return w.close();
+      w.opener = null;
+      w.location.href = whatsappLink(full, text) ?? "about:blank";
+    });
   };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size={compact ? "icon-sm" : size} aria-label="WhatsApp" className={compact ? "text-success" : undefined}>
-          <MessageCircle className="text-success" /> {compact ? null : "WhatsApp"}
+          <WhatsAppIcon className="text-success" /> {compact ? null : "WhatsApp"}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">

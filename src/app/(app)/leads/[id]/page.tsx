@@ -1,10 +1,14 @@
 import Link from "next/link";
+import { WhatsAppIcon } from "@/components/common/WhatsAppIcon";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { ArrowRight, BookOpen, CalendarClock, ChevronLeft, GraduationCap, Mail, MapPin, MessageCircle, Phone, School, UserRound } from "lucide-react";
+import { BookOpen, CalendarClock, ChevronLeft, GraduationCap, Mail, MapPin, Phone, School, UserRound } from "lucide-react";
 import { HeatBadge, PersonAvatar, SourceChip, StagePill } from "@/components/common/visual";
 import { TagsEditor } from "@/components/leads/TagsEditor";
 import { CallLink } from "@/components/leads/CallLink";
+import { PhoneText } from "@/components/leads/PhoneText";
+import { NextStepCard } from "@/components/leads/NextStepCard";
+import { isCalling, nextStage, phaseOf } from "@/lib/leadPhase";
 import { EscalateDialog } from "@/components/leads/EscalateDialog";
 import { TaskDialog } from "@/components/tasks/TaskDialog";
 import { Composer } from "@/components/leads/Composer";
@@ -17,7 +21,7 @@ import { activities, applications, appointments, courses, documentVersions, help
 import { AdmissionCard } from "@/components/admissions/AdmissionCard";
 import { LeadPartnerForm, PaymentForm } from "@/components/partners/PartnerForms";
 import { rupees } from "@/lib/server/analytics";
-import { fmtAgo, fmtWhen, formatPhoneSafe } from "@/lib/format";
+import { fmtAgo, formatPhoneSafe } from "@/lib/format";
 import { ActionError, getLeadFor, visibleOwners } from "@/lib/leadActions";
 import { can } from "@/lib/permissions";
 import { requireMember } from "@/lib/server/session";
@@ -26,8 +30,7 @@ import { scoreLead, showsHeat } from "@/lib/score";
 import { taskPeopleFor } from "@/lib/tasks";
 import { HELP_STATUS_LABEL } from "@/lib/help";
 import { workloadLabel, workloadOf } from "@/lib/members";
-import { redactActivity, redactLead, seesSource } from "@/lib/sourceAccess";
-import { stageColor } from "@/lib/ui";
+import { maskActivity, maskLead, redactActivity, redactLead, seesPhone, seesSource } from "@/lib/sourceAccess";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Student" };
@@ -43,9 +46,9 @@ function Prop({ icon: Icon, label, children }: { icon: typeof Phone; label: stri
   );
 }
 
-function Panel({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+function Panel({ title, children, action, id }: { title: string; children: React.ReactNode; action?: React.ReactNode; id?: string }) {
   return (
-    <section className="rounded-xl border bg-card p-4 shadow-card">
+    <section id={id} className="scroll-mt-20 rounded-xl border bg-card p-4 shadow-card">
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm">{title}</h2>
         {action}
@@ -63,10 +66,13 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const { me, db } = await requireMember();
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const src = seesSource(me);
-  const lead = await getLeadFor(db, me, id).then((l) => redactLead(l, src)).catch((e) => {
+  const phoneOk = seesPhone(me);
+  const raw = await getLeadFor(db, me, id).catch((e) => {
     if (e instanceof ActionError) notFound();
     throw e;
   });
+  // Source and phone numbers are hidden on the server for people not allowed to see them.
+  const lead = maskLead(redactLead(raw, src), phoneOk);
   const now = new Date();
   const [sts, acts, cfg] = await Promise.all([
     db.select().from(statuses).orderBy(asc(statuses.sort)),
@@ -111,8 +117,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const showHelp = help && (help.r.requesterId === me.id || assign) && (help.r.status !== "resolved" || now.getTime() - (help.r.respondedAt?.getTime() ?? 0) < 3 * 86_400_000);
   // Same phone or email on another record: warn, never merge here.
   const dupWhere = [
-    lead.phone ? sql`${leads.phone} = ${lead.phone} or ${leads.whatsapp} = ${lead.phone}` : null,
-    lead.email ? sql`lower(${leads.email}) = lower(${lead.email})` : null,
+    raw.phone ? sql`${leads.phone} = ${raw.phone} or ${leads.whatsapp} = ${raw.phone}` : null,
+    raw.email ? sql`lower(${leads.email}) = lower(${raw.email})` : null,
   ].filter(Boolean);
   const [{ dups }] = dupWhere.length
     ? await db.select({ dups: sql<number>`count(*)::int` }).from(leads).where(and(ne(leads.id, lead.id), sql`(${sql.join(dupWhere as ReturnType<typeof sql>[], sql` or `)})`))
@@ -120,13 +126,34 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const versions = docs.length ? await db.select().from(documentVersions).where(inArray(documentVersions.documentId, docs.map((d) => d.id))).orderBy(desc(documentVersions.replacedAt)) : [];
   const pays = await db.select().from(payments).where(eq(payments.leadId, lead.id)).orderBy(asc(payments.paidOn));
   const paid = pays.reduce((a, b) => a + b.amountPaise, 0);
-  const pipeline = sts.filter((s) => s.kind === "pipeline" && s.active);
-  const idx = pipeline.findIndex((s) => s.key === st.key);
-  const overdue = !!lead.nextFollowUpAt && lead.nextFollowUpAt.getTime() < now.getTime() - 15 * 60_000;
+  // The page follows the student's stage: chasing, counselling, applying, admitted, enrolled or closed.
+  const phase = phaseOf(st, apps.length > 0, !!nextStage(sts, st)?.isApplied);
+  const upcomingAppt = appts.map(({ a }) => a).filter((a) => a.status === "scheduled" && a.startsAt > now).sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime())[0]?.startsAt ?? null;
+  const feesMatter = phase === "apply" || phase === "admitted" || phase === "enrolled";
   const calls = acts.filter((a) => a.type === "call").length;
   const tracking = Object.entries(lead.tracking);
   const answers = Object.entries(lead.answers);
   const back = can(me, "leads.view_all") || can(me, "leads.view_team") || can(me, "leads.view_branch") ? "/leads" : "/my-leads";
+
+  const admission = (
+    <AdmissionCard
+              leadId={lead.id}
+              canEdit={edit}
+              storage={!!process.env.BLOB_READ_WRITE_TOKEN}
+              admitted={st.isAdmitted}
+      canConfirm={phase === "apply" || phase === "admitted"}
+      suggest={{ course: lead.course, university: lead.university, intake: lead.intake }}
+      defaultTab={phase === "counsel" && !upcomingAppt ? "appts" : phase === "apply" && docs.some((d) => d.status !== "verified") && apps.length ? "docs" : "apps"}
+              feeTotal={lead.feeTotalPaise}
+              intakes={cfg.intakes}
+              campuses={cfg.campuses}
+              people={edit && assign ? team : []}
+              courses={catalogue.map((c) => ({ id: c.id, name: c.name, university: c.university, fee: c.feeTotalPaise ? rupees(c.feeTotalPaise) : null }))}
+              apps={apps.map((a) => ({ ...a, admittedAt: a.admittedAt?.toISOString() ?? null }))}
+              docs={docs.map((d) => ({ id: d.id, name: d.name, status: d.status, fileName: d.fileName, note: d.note, uploadedAt: d.uploadedAt?.toISOString() ?? null, versions: versions.filter((v) => v.documentId === d.id).map((v) => ({ id: v.id, fileName: v.fileName, replacedAt: v.replacedAt.toISOString() })) }))}
+              appts={appts.map(({ a, owner }) => ({ id: a.id, kind: a.kind, startsAt: a.startsAt.toISOString(), durationMin: a.durationMin, status: a.status, owner: owner ?? "someone", note: a.note }))}
+            />
+  );
 
   return (
     <>
@@ -134,8 +161,9 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         <ChevronLeft className="size-4" /> Leads
       </Link>
 
-      <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <aside className="flex min-w-0 flex-col gap-4">
+      {/* On a phone: who they are, then the next step, then the rest of the details. */}
+      <div className="grid gap-x-6 gap-y-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
           <section className="rounded-xl border bg-card p-5 shadow-card">
             <div className="flex items-start gap-4">
               <PersonAvatar name={lead.name} size={60} />
@@ -152,7 +180,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
                     </span>
                   ) : null}
                   {lead.enquiryCount > 1 ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs">Enquired {lead.enquiryCount}×</span> : null}
-                  {showsHeat(lead, st) ? <HeatBadge {...scoreLead(lead, st, now)} /> : null}
+                  {isCalling(phase) && showsHeat(lead, st) ? <HeatBadge {...scoreLead(lead, st, now)} /> : null}
                 </div>
               </div>
             </div>
@@ -206,32 +234,61 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
                 )}
               </p>
             ) : null}
-            <div
-              className={cn(
-                "mt-4 flex items-center gap-3 rounded-lg border p-3",
-                overdue ? "border-destructive/30 bg-danger-soft" : st.isClosed ? "bg-muted" : "bg-brand-soft border-brand/30",
-              )}
-            >
-              <CalendarClock className={cn("size-5 shrink-0", overdue && "text-destructive")} aria-hidden />
-              <div className="min-w-0 text-sm">
-                <p className="font-medium">
-                  {st.isClosed ? (lead.closeReason ? `Closed: ${lead.closeReason}` : "Closed") : lead.nextFollowUpAt ? `${overdue ? "Overdue since" : "Next follow-up"} ${fmtWhen(lead.nextFollowUpAt, now)}` : "No follow-up set"}
-                </p>
-                {st.nextAction && !st.isClosed ? (
-                  <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                    <ArrowRight className="size-3" aria-hidden /> {st.nextAction}
-                  </p>
-                ) : null}
-              </div>
-            </div>
           </section>
+        </div>
 
-          <Panel title="Details" action={edit ? <EditLeadDialog lead={lead} intakes={cfg.intakes} campuses={cfg.campuses} customFields={cfg.customFields} /> : null}>
+        <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <NextStepCard
+            phase={phase}
+            lead={lead}
+            stage={st}
+            stages={sts}
+            app={apps.find((a) => a.status === "accepted") ?? apps[0]}
+            docs={docs}
+            paid={paid}
+            canEdit={edit}
+            canPay={can(me, "payments.manage")}
+            upcomingAppt={upcomingAppt}
+            editDetails={<EditLeadDialog lead={lead} canPhone={phoneOk} intakes={cfg.intakes} campuses={cfg.campuses} customFields={cfg.customFields} />}
+            now={now}
+          />
+
+          {feesMatter ? admission : null}
+          {edit ? (
+            <Composer
+              key={phase}
+              leadId={lead.id}
+              stages={sts}
+              current={st}
+              templates={cfg.followUpTemplates}
+              reasons={cfg.closeReasons}
+              hasFollowUp={!!lead.nextFollowUpAt}
+              calling={isCalling(phase)}
+              defaultTab={phase === "admitted" || phase === "enrolled" || phase === "closed" ? "note" : "call"}
+            />
+          ) : null}
+          {!feesMatter && (phase === "counsel" || apps.length || docs.length || appts.length) ? admission : null}
+
+          <section className="rounded-xl border bg-card p-4 shadow-card sm:p-5" aria-labelledby="tl-h">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="tl-h" className="text-base">
+                Timeline
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {calls} call{calls === 1 ? "" : "s"}, {acts.length} events
+              </span>
+            </div>
+            <Timeline items={acts.map((x) => maskActivity(redactActivity(x, src), phoneOk)).map((a) => ({ ...a, createdAt: a.createdAt.toISOString(), actor: a.actorId ? who[a.actorId] ?? "Someone" : "System" }))} />
+          </section>
+        </div>
+        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2">
+
+          <Panel title="Details" action={edit ? <EditLeadDialog lead={lead} canPhone={phoneOk} intakes={cfg.intakes} campuses={cfg.campuses} customFields={cfg.customFields} /> : null}>
             <dl>
               <Prop icon={Phone} label="Mobile">
-                {formatPhoneSafe(lead.phone) || lead.phoneRaw}
+                {lead.phone ? <PhoneText phone={lead.phone} leadId={lead.id} name={lead.name} /> : lead.phoneRaw}
               </Prop>
-              <Prop icon={MessageCircle} label="WhatsApp">
+              <Prop icon={WhatsAppIcon} label="WhatsApp">
                 {lead.whatsapp ? formatPhoneSafe(lead.whatsapp) : null}
               </Prop>
               <Prop icon={Mail} label="Email">
@@ -323,8 +380,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
             </Panel>
           ) : null}
 
-          {can(me, "payments.manage") || pays.length ? (
-            <Panel title="Fees">
+          {(can(me, "payments.manage") && feesMatter) || pays.length ? (
+            <Panel title="Fees" id="fees">
               <p className="mb-3 text-sm">
                 <span className="font-display text-lg font-bold tabular">{rupees(paid)}</span>
                 <span className="text-muted-foreground"> paid{lead.feeTotalPaise ? ` of ${rupees(lead.feeTotalPaise)}` : ""}</span>
@@ -356,66 +413,6 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
             </Panel>
           ) : null}
         </aside>
-
-        <div className="flex min-w-0 flex-col gap-5">
-          {st.kind === "pipeline" ? (
-            <section aria-label="Admission progress" className="rounded-xl border bg-card p-4 shadow-card">
-              <div className="mb-3 flex items-center justify-between text-sm">
-                <p className="font-medium">Admission progress</p>
-                <p className="text-muted-foreground tabular">
-                  Step {idx + 1} of {pipeline.length}
-                </p>
-              </div>
-              <ol className="flex gap-1">
-                {pipeline.map((s, i) => (
-                  <li key={s.key} className="group relative flex-1" aria-current={s.key === st.key ? "step" : undefined}>
-                    <div className="h-2 rounded-full" style={{ background: i <= idx ? stageColor(st.key, st.tone) : "var(--muted)" }} title={s.label} />
-                    <span className="sr-only">
-                      {s.label}
-                      {i < idx ? " (done)" : s.key === st.key ? " (now)" : ""}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <div className="mt-2 flex justify-between text-xs text-muted-foreground">
-                <span>{pipeline[0]?.label}</span>
-                <span className="font-medium text-foreground">{st.label}</span>
-                <span>{pipeline[pipeline.length - 1]?.label}</span>
-              </div>
-            </section>
-          ) : null}
-
-          {edit ? <Composer leadId={lead.id} stages={sts} current={st} templates={cfg.followUpTemplates} reasons={cfg.closeReasons} hasFollowUp={!!lead.nextFollowUpAt} /> : null}
-
-          {st.kind === "pipeline" || apps.length || docs.length || appts.length ? (
-            <AdmissionCard
-              leadId={lead.id}
-              canEdit={edit}
-              storage={!!process.env.BLOB_READ_WRITE_TOKEN}
-              admitted={st.isAdmitted}
-              feeTotal={lead.feeTotalPaise}
-              intakes={cfg.intakes}
-              campuses={cfg.campuses}
-              people={edit && assign ? team : []}
-              courses={catalogue.map((c) => ({ id: c.id, name: c.name, university: c.university, fee: c.feeTotalPaise ? rupees(c.feeTotalPaise) : null }))}
-              apps={apps.map((a) => ({ ...a, admittedAt: a.admittedAt?.toISOString() ?? null }))}
-              docs={docs.map((d) => ({ id: d.id, name: d.name, status: d.status, fileName: d.fileName, note: d.note, uploadedAt: d.uploadedAt?.toISOString() ?? null, versions: versions.filter((v) => v.documentId === d.id).map((v) => ({ id: v.id, fileName: v.fileName, replacedAt: v.replacedAt.toISOString() })) }))}
-              appts={appts.map(({ a, owner }) => ({ id: a.id, kind: a.kind, startsAt: a.startsAt.toISOString(), durationMin: a.durationMin, status: a.status, owner: owner ?? "someone", note: a.note }))}
-            />
-          ) : null}
-
-          <section className="rounded-xl border bg-card p-4 shadow-card sm:p-5" aria-labelledby="tl-h">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id="tl-h" className="text-base">
-                Timeline
-              </h2>
-              <span className="text-xs text-muted-foreground">
-                {calls} call{calls === 1 ? "" : "s"}, {acts.length} events
-              </span>
-            </div>
-            <Timeline items={acts.map((x) => redactActivity(x, src)).map((a) => ({ ...a, createdAt: a.createdAt.toISOString(), actor: a.actorId ? who[a.actorId] ?? "Someone" : "System" }))} />
-          </section>
-        </div>
       </div>
     </>
   );

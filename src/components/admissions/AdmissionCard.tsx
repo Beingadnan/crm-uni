@@ -2,7 +2,7 @@
 
 import { CalendarPlus, Check, Download, FileCheck2, FilePlus2, GraduationCap, ListChecks, Plus, Upload, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   addDocumentAction,
@@ -80,18 +80,22 @@ export function AdmissionCard(props: {
   people: { id: string; label: string }[];
   feeTotal: number | null;
   admitted: boolean;
+  defaultTab?: "apps" | "docs" | "appts";
+  /** Confirming admission only shows once the student is applying. */
+  canConfirm?: boolean;
+  suggest?: { course: string | null; university: string | null; intake: string | null };
 }) {
   const verified = props.docs.filter((d) => d.status === "verified").length;
   const upcoming = props.appts.filter((a) => a.status === "scheduled").length;
   return (
-    <section className="rounded-2xl border bg-card p-4 shadow-card sm:p-5">
+    <section id="admission" className="scroll-mt-20 rounded-xl border bg-card p-4 shadow-card sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base">
           <GraduationCap className="size-5 text-primary" aria-hidden /> Admission
         </h2>
-        {props.canEdit && !props.admitted ? <ConfirmAdmission {...props} /> : null}
+        {props.canEdit && !props.admitted && props.canConfirm !== false ? <ConfirmAdmission {...props} /> : null}
       </div>
-      <Tabs defaultValue="apps">
+      <Tabs defaultValue={props.defaultTab ?? "apps"}>
         <TabsList>
           <TabsTrigger value="apps">Applications {props.apps.length ? `· ${props.apps.length}` : ""}</TabsTrigger>
           <TabsTrigger value="docs">
@@ -141,7 +145,7 @@ function Readiness({ app, docs }: { app: AppRow; docs: DocRow[] }) {
   );
 }
 
-function Applications({ leadId, apps, docs, canEdit, courses, intakes, campuses }: Parameters<typeof AdmissionCard>[0]) {
+function Applications({ leadId, apps, docs, canEdit, courses, intakes, campuses, suggest }: Parameters<typeof AdmissionCard>[0]) {
   return (
     <div className="flex flex-col gap-3 pt-2">
       {apps.length === 0 ? <p className="text-sm text-muted-foreground">No application yet. Start one when the student decides on a course.</p> : null}
@@ -185,6 +189,7 @@ function Applications({ leadId, apps, docs, canEdit, courses, intakes, campuses 
         <ApplicationDialog
           leadId={leadId}
           courses={courses}
+          suggest={suggest}
           intakes={intakes}
           campuses={campuses}
           trigger={
@@ -219,7 +224,10 @@ function ApplicationDialog({
   intakes,
   campuses,
   trigger,
+  suggest,
 }: {
+  /** What the student said they want, to fill a new application. */
+  suggest?: { course: string | null; university: string | null; intake: string | null };
   leadId: string;
   app?: AppRow;
   courses: CourseOpt[];
@@ -228,7 +236,8 @@ function ApplicationDialog({
   trigger: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [courseId, setCourseId] = useState(app?.courseId ?? "");
+  const match = !app && suggest?.course ? courses.find((c) => c.name.toLowerCase() === suggest.course!.toLowerCase() && (!suggest.university || c.university.toLowerCase().includes(suggest.university.toLowerCase()))) : undefined;
+  const [courseId, setCourseId] = useState(app?.courseId ?? match?.id ?? "");
   const [s, act, pending] = useActionState(async (p: Parameters<typeof saveApplicationAction>[0], fd: FormData) => {
     const r = await saveApplicationAction(p, fd);
     if (r?.ok) setOpen(false);
@@ -263,15 +272,15 @@ function ApplicationDialog({
           {!picked ? (
             <>
               <Field label="Course">
-                <Input name="course" defaultValue={app?.course} required maxLength={160} />
+                <Input name="course" defaultValue={app?.course ?? suggest?.course ?? ""} required maxLength={160} />
               </Field>
               <Field label="University">
-                <Input name="university" defaultValue={app?.university} required maxLength={120} />
+                <Input name="university" defaultValue={app?.university ?? suggest?.university ?? ""} required maxLength={120} />
               </Field>
             </>
           ) : null}
           <Field label="Admission session">
-            <Input name="intake" list="app-intakes" defaultValue={app?.intake ?? ""} />
+            <Input name="intake" list="app-intakes" defaultValue={app?.intake ?? suggest?.intake ?? ""} />
             <datalist id="app-intakes">{intakes.map((i) => <option key={i} value={i} />)}</datalist>
           </Field>
           <Field label="Campus or mode" hint="optional">
@@ -399,7 +408,7 @@ function DocItem({ d, canEdit, storage }: { d: DocRow; canEdit: boolean; storage
     fd.append("id", d.id);
     fd.append("status", status);
     if (note) fd.append("note", note);
-    act(fd);
+    startTransition(() => act(fd));
   };
   return (
     <li className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -562,7 +571,7 @@ function ApptItem({ a, canEdit }: { a: ApptRow; canEdit: boolean }) {
     const fd = new FormData();
     fd.append("id", a.id);
     fd.append("status", status);
-    act(fd);
+    startTransition(() => act(fd));
   };
   const hue = { scheduled: 235, done: 155, cancelled: 260, no_show: 20 }[a.status];
   const label = { scheduled: "Booked", done: "Done", cancelled: "Cancelled", no_show: "No show" }[a.status];

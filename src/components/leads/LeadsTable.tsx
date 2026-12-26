@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PhoneText } from "./PhoneText";
 import { useActionState, useState } from "react";
 import { bulkPriorityAction, bulkStageAction, bulkTagAction, deleteLeadsAction, previewTeamAssignAction, reassignAction } from "@/app/actions/leads";
 import { NativeSelect } from "@/components/common/NativeSelect";
@@ -20,6 +21,9 @@ export type Row = {
   ref: number;
   name: string;
   phone: string;
+  mobile: string | null;
+  /** Given to the counsellor today. */
+  newToday?: boolean;
   course: string;
   source: LeadSource;
   campaign: string;
@@ -302,10 +306,11 @@ export function LeadsTable({
                       <Link href={`/leads/${r.id}`} className="font-medium hover:underline">
                         {r.name}
                       </Link>
+                      {r.newToday ? <span className="ml-1.5 rounded bg-info-soft px-1 text-[11px] font-semibold text-foreground">New today</span> : null}
                       {r.priority === "urgent" || r.priority === "high" ? <span className={cn("ml-1.5 rounded px-1 text-[11px] font-semibold", r.priority === "urgent" ? "bg-destructive text-white" : "bg-brand-soft")}>{r.priority === "urgent" ? "Urgent" : "High"}</span> : null}
                       {r.repeats > 1 ? <span className="ml-1.5 text-[11px] text-muted-foreground">{r.repeats}× enquired</span> : null}
                       <div className="text-xs text-muted-foreground tabular">
-                        #{r.ref}, {r.phone}
+                        #{r.ref}, {r.mobile ? <PhoneText phone={r.mobile} leadId={r.id} name={r.name} /> : r.phone || "no number"}
                       </div>
                       {r.tags.length ? (
                         <div className="mt-1 flex flex-wrap gap-1">

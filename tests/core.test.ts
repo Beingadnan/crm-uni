@@ -258,10 +258,11 @@ describe("calls and follow-ups", () => {
 describe("late first calls", () => {
   test("flags a lead not called within 15 working minutes, once", async () => {
     await member("Asha");
-    await intakeLead(db, lead(), { source: "meta", cfg, now: MON_11 });
-    assert.equal((await runTick(db, cfg, mins(MON_11, 10))).late, 0);
-    assert.equal((await runTick(db, cfg, mins(MON_11, 16))).late, 1);
-    assert.equal((await runTick(db, cfg, mins(MON_11, 30))).late, 0);
+    const c = { ...cfg, sla: { ...cfg.sla, minutesPerLead: 0, staleDays: 0 } };
+    await intakeLead(db, lead(), { source: "meta", cfg: c, now: MON_11 });
+    assert.equal((await runTick(db, c, mins(MON_11, 10))).late, 0);
+    assert.equal((await runTick(db, c, mins(MON_11, 16))).late, 1);
+    assert.equal((await runTick(db, c, mins(MON_11, 30))).late, 0);
     const breaches = await db.select().from(activities).where(eq(activities.type, "sla_breach"));
     assert.equal(breaches.length, 1);
   });
@@ -269,7 +270,7 @@ describe("late first calls", () => {
   test("with auto-reassign on, a lead not called in time moves to the next person", async () => {
     const a = await member("Asha");
     const b = await member("Bilal");
-    const c2 = { ...cfg, sla: { firstCallMinutes: 15, reassignAfterMinutes: 30 } };
+    const c2 = { ...cfg, sla: { firstCallMinutes: 15, reassignAfterMinutes: 30, minutesPerLead: 0, staleDays: 0 } };
     const r = await intakeLead(db, lead(), { source: "meta", cfg: c2, now: MON_11 });
     assert.equal(r.result === "created" && r.ownerId, a.id);
     const t = await runTick(db, c2, mins(MON_11, 31));

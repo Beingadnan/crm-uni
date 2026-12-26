@@ -49,6 +49,7 @@ export const OUTCOME_LABEL = {
   busy: "Busy",
   switched_off: "Switched off",
   wrong_number: "Wrong number",
+  junk: "Junk",
   spoke: "Spoke",
 } as const;
 
@@ -62,6 +63,9 @@ export function fillTemplate(t: string, v: Record<string, string | null | undefi
 }
 
 export const PRIORITY_LABEL = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" } as const;
+
+/** A number hidden from this person: digits replaced by X except the first 2 and last 3. */
+export const isMaskedPhone = (p: string | null | undefined) => !!p && p.includes("X");
 
 export function formatPhoneSafe(p: string | null | undefined) {
   return p ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : "";

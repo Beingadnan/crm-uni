@@ -26,7 +26,11 @@ import { cn } from "@/lib/utils";
 const POPPED = "crm.poppedLeads";
 const FRESH_MS = 30 * 60_000;
 
-/** New students given to me that haven't popped up yet in this browser. */
+/** What pops up on screen (not just in the bell): new students and reminders. */
+const POP_TYPES = new Set<string>(["assigned", "reassigned", "follow_up_due", "task", "appointment", "sla_breach", "stage_alert", "escalation", "announcement", "overdue"]);
+const isNewLead = (n: Notification) => n.type === "assigned" || (n.type === "reassigned" && n.title.startsWith("New lead"));
+
+/** New students and reminders for me that haven't popped up yet in this browser. */
 function freshAssignments(list: Notification[]) {
   let seen: string[] = [];
   try {
@@ -38,7 +42,7 @@ function freshAssignments(list: Notification[]) {
   return list.filter(
     (n) =>
       !n.readAt &&
-      (n.type === "assigned" || n.type === "reassigned") &&
+      POP_TYPES.has(n.type) &&
       now - new Date(n.createdAt).getTime() < FRESH_MS &&
       !seen.includes(n.id),
   );
@@ -66,67 +70,81 @@ export function NotificationsBell({
   const [popup, setPopup] = useState<Notification[]>([]);
   const [, start] = useTransition();
 
-  const load = () =>
-    start(async () => {
-      const r = await myNotifications();
-      setList(r.list);
-      setUnread(r.unread);
-      const fresh = freshAssignments(r.list);
-      if (fresh.length) {
-        markPopped(fresh.map((n) => n.id));
-        setPopup((p) => [
-          ...fresh,
-          ...p.filter((x) => !fresh.some((f) => f.id === x.id)),
-        ]);
-      }
-    });
+  // Plain async (not a transition): updates made after the await must land even while
+  // something else on the page is pending.
+  const load = async () => {
+    const r = await myNotifications().catch(() => null);
+    if (!r) return;
+    setList(r.list);
+    setUnread(r.unread);
+    const fresh = freshAssignments(r.list);
+    if (fresh.length) {
+      // Marked as seen only when closed or opened, so a reload before then shows them again.
+      setPopup((p) => [...fresh, ...p.filter((x) => !fresh.some((f) => f.id === x.id))]);
+    }
+  };
 
   useEffect(() => {
-    load();
+    const first = setTimeout(load, 0);
     const t = setInterval(() => {
       if (document.visibilityState === "visible") load();
     }, 30_000);
-    return () => clearInterval(t);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
   }, []);
 
-  const first = popup[0];
+  const leadsOnly = popup.length > 0 && popup.every(isNewLead);
+  const close = () => {
+    markPopped(popup.map((n) => n.id));
+    setPopup([]);
+  };
   const popupDialog = (
-    <Dialog open={popup.length > 0} onOpenChange={(o) => !o && setPopup([])}>
+    <Dialog open={popup.length > 0} onOpenChange={(o) => !o && close()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {popup.length > 1
-              ? `${popup.length} new students for you`
-              : "New student for you"}
+            {leadsOnly
+              ? popup.length > 1
+                ? `${popup.length} new students for you`
+                : "New student for you"
+              : popup.length > 1
+                ? `${popup.length} reminders`
+                : "Reminder"}
           </DialogTitle>
           <DialogDescription>
-            Call them now, while they still remember enquiring.
+            {leadsOnly ? "Call them now, while they still remember enquiring." : "Open one to act on it now, or close this and find them under the bell."}
           </DialogDescription>
         </DialogHeader>
-        <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+        <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
           {popup.map((n) => (
-            <li key={n.id} className="rounded-lg border p-3">
-              <p className="text-sm font-medium">{n.title}</p>
-              {n.body ? (
-                <p className="text-xs text-muted-foreground">{n.body}</p>
+            <li key={n.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{n.title}</p>
+                {n.body ? <p className="text-xs text-muted-foreground">{n.body}</p> : null}
+              </div>
+              {noteHref(n) ? (
+                <Button asChild size="sm" variant={isNewLead(n) ? "default" : "outline"}>
+                  <Link
+                    href={isNewLead(n) && n.leadId ? `/leads/${n.leadId}#log` : noteHref(n)!}
+                    onClick={() => {
+                      markPopped([n.id]);
+                      setPopup((p) => p.filter((x) => x.id !== n.id));
+                      start(() => markNotificationsRead(n.id));
+                    }}
+                  >
+                    Open
+                  </Link>
+                </Button>
               ) : null}
             </li>
           ))}
         </ul>
         <DialogFooter>
-          <Button variant="ghost" onClick={() => setPopup([])}>
+          <Button variant="ghost" onClick={close}>
             Later
           </Button>
-          {first?.leadId ? (
-            <Button asChild onClick={() => setPopup([])}>
-              <Link
-                href={`/leads/${first.leadId}#log`}
-                onClick={() => start(() => markNotificationsRead(first.id))}
-              >
-                Open {popup.length > 1 ? "the first" : "and call"}
-              </Link>
-            </Button>
-          ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>

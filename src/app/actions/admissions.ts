@@ -212,7 +212,7 @@ export async function confirmAdmissionAction(_: ActionState, f: FormData): Promi
       feeTotalPaise: rupees(str(f, "feeTotal")),
     });
     touch(leadId);
-    revalidatePath("/students");
+    revalidatePath("/admissions");
     return "Admission confirmed";
   });
 }

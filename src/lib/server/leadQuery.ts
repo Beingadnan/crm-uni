@@ -1,5 +1,6 @@
 import { and, inArray, eq, gte, ilike, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "../../db/index.ts";
+import { startOfIstDay } from "../time.ts";
 import { leads, sourceEnum, statuses } from "../../db/schema.ts";
 import { leadScope } from "../leadActions.ts";
 import type { Actor } from "../permissions.ts";
@@ -62,7 +63,14 @@ export async function leadWhere(db: DB, me: Actor, f: LeadFilters, opts: { mine?
   if (from) parts.push(gte(leads.createdAt, from));
   if (to) parts.push(lt(leads.createdAt, to));
   if (f.view === "open") parts.push(open);
+  // Admitted and enrolled students live on the Admissions page; the lead lists leave them out
+  // unless someone searches for them or picks their stage or the Admitted view.
+  if ((!f.view || f.view === "open" || f.view === "all" || (opts?.mine && f.view !== "applying" && f.view !== "admitted")) && !f.q && !f.stage) parts.push(sql`${leads.statusKey} not in (select key from ${statuses} where is_admitted)`);
   if (f.view === "new") parts.push(and(open, eq(leads.attempts, 0)));
+  // A counsellor's day: leads given to them today, and older leads whose follow-up is due.
+  if (f.view === "today") parts.push(and(open, gte(leads.assignedAt, startOfIstDay(new Date()))));
+  if (f.view === "followups")
+    parts.push(and(open, lt(leads.nextFollowUpAt, new Date(Date.now() + 60_000)), or(isNull(leads.assignedAt), lt(leads.assignedAt, startOfIstDay(new Date())))));
   // Overview links: never reached yet, and interested or in counselling.
   if (f.view === "uncontacted") parts.push(and(open, isNull(leads.firstContactedAt)));
   if (f.view === "interested") parts.push(and(open, inArray(leads.statusKey, ["interested", "counselling_scheduled", "counselling_completed"])));
@@ -75,7 +83,8 @@ export async function leadWhere(db: DB, me: Actor, f: LeadFilters, opts: { mine?
   if (f.view === "due") parts.push(and(open, lt(leads.nextFollowUpAt, new Date(Date.now() + 60_000))));
   if (f.view === "applying") parts.push(sql`${leads.statusKey} in (select key from ${statuses} where is_applied and not is_admitted and not is_closed)`);
   if (f.view === "admitted") parts.push(sql`${leads.statusKey} in (select key from ${statuses} where is_admitted)`);
-  if (f.view === "lost") parts.push(sql`${leads.statusKey} in (select key from ${statuses} where is_closed and not is_admitted)`);
+  if (f.view === "junk") parts.push(sql`${leads.statusKey} in (select key from ${statuses} where is_junk)`);
+  if (f.view === "lost") parts.push(sql`${leads.statusKey} in (select key from ${statuses} where is_closed and not is_admitted and not is_junk)`);
   if (f.view === "repeat") parts.push(sql`${leads.enquiryCount} > 1`);
   if (f.view === "untouched") parts.push(and(open, sql`${leads.lastActivityAt} is null or ${leads.lastActivityAt} < now() - interval '3 days'`));
   return and(...parts.filter(Boolean));

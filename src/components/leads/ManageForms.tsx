@@ -47,7 +47,7 @@ export function ReassignForm({ leadIds, people }: { leadIds: string[]; people: {
   );
 }
 
-export function EditLeadDialog({ lead, intakes, campuses = [], customFields = [] }: { lead: Lead; intakes: string[]; campuses?: string[]; customFields?: CustomField[] }) {
+export function EditLeadDialog({ lead, intakes, campuses = [], customFields = [], canPhone = true }: { lead: Lead; intakes: string[]; campuses?: string[]; customFields?: CustomField[]; canPhone?: boolean }) {
   const [open, setOpen] = useState(false);
   const [s, act, pending] = useActionState(async (p: Parameters<typeof editLeadAction>[0], fd: FormData) => {
     const r = await editLeadAction(p, fd);
@@ -75,8 +75,9 @@ export function EditLeadDialog({ lead, intakes, campuses = [], customFields = []
         <ActionForm action={act} state={s} className="grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="leadId" value={lead.id} />
           {f("name", "Name")}
-          {f("phone", "Mobile", "tel")}
-          {f("whatsapp", "WhatsApp, if different", "tel")}
+          {/* Numbers are changed only by people who can see them; the server checks this too. */}
+          {canPhone ? f("phone", "Mobile", "tel") : null}
+          {canPhone ? f("whatsapp", "WhatsApp, if different", "tel") : null}
           {f("email", "Email", "email")}
           {f("city", "City")}
           {f("state", "State")}
@@ -94,7 +95,7 @@ export function EditLeadDialog({ lead, intakes, campuses = [], customFields = []
           </Field>
           <p className="pt-2 text-sm font-medium sm:col-span-2">Parent or guardian</p>
           {f("parentName", "Name")}
-          {f("parentPhone", "Mobile", "tel")}
+          {canPhone ? f("parentPhone", "Mobile", "tel") : null}
           <Field label="Relation" htmlFor="e-parentRelation">
             <Input id="e-parentRelation" name="parentRelation" list="relations" defaultValue={lead.parentRelation ?? ""} />
             <datalist id="relations">{["Father", "Mother", "Guardian", "Spouse", "Sibling"].map((i) => <option key={i} value={i} />)}</datalist>

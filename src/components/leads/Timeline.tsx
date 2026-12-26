@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarDays, FileCheck2, FileText, IndianRupee, Merge, MessageCircle, Pencil, Phone, Repeat, Shuffle, Sparkles, StickyNote, TriangleAlert, Zap, type LucideIcon } from "lucide-react";
+import { CalendarDays, FileCheck2, FileText, IndianRupee, Merge, Pencil, Phone, Repeat, Shuffle, Sparkles, StickyNote, TriangleAlert, Zap, type LucideIcon } from "lucide-react";
+import { WhatsAppIcon } from "@/components/common/WhatsAppIcon";
 import { useState } from "react";
 import { PersonAvatar } from "@/components/common/visual";
 import { fmtWhen, OUTCOME_LABEL } from "@/lib/format";
@@ -28,7 +29,7 @@ const FILTERS: [string, string, string[]][] = [
 
 const ICON: Record<string, LucideIcon> = {
   call: Phone,
-  whatsapp: MessageCircle,
+  whatsapp: WhatsAppIcon,
   note: StickyNote,
   status_change: Sparkles,
   follow_up_set: Sparkles,

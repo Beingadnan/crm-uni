@@ -153,8 +153,8 @@ export default async function Overview({
     ["Contacted", cur.contacted, "/leads?view=open"],
     ["Qualified", cur.qualified, "/leads?heat=hot"],
     ["Applied", cur.applied, "/leads?view=applying"],
-    ["Admitted", cur.admitted, "/leads?view=admitted"],
-    ["Enrolled", cur.enrolled, "/students"],
+    ["Admitted", cur.admitted, "/admissions"],
+    ["Enrolled", cur.enrolled, "/admissions?state=enrolled"],
   ] as const;
   const topCamps = campaigns.filter((c) => c.key).slice(0, 6);
   const leadMax = Math.max(1, ...people.map((p) => p.leads));

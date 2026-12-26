@@ -6,6 +6,7 @@ import { ActionError, changeStage, getLeadFor, visibleOwners } from "./leadActio
 import { notify } from "./notify.ts";
 import { refreshCommission } from "./partners.ts";
 import { can, type Actor } from "./permissions.ts";
+import { markWork } from "./callClock.ts";
 
 export const APPLICATION_LABEL: Record<Application["status"], string> = {
   draft: "Started",
@@ -106,6 +107,7 @@ export async function saveApplication(db: DB, a: Actor, input: ApplicationInput,
   // Keep the lead's course in step with what they actually applied for.
   if (!lead.course || !lead.university) await db.update(leads).set({ course: lead.course || row.course, university: lead.university || row.university, updatedAt: now }).where(eq(leads.id, lead.id));
   await nudgeStage(db, a, lead, "application_started", null, now);
+  await markWork(db, lead.id, now);
   return row;
 }
 
@@ -233,6 +235,7 @@ export async function bookAppointment(
   if (owner.id !== a.id) await notify(db, [owner.id], { type: "appointment", leadId: lead.id, title: `${kind} booked with ${lead.name}`, body: `By ${a.name}` }, now);
   if (!lead.nextFollowUpAt || lead.nextFollowUpAt > row.startsAt) await db.update(leads).set({ nextFollowUpAt: row.startsAt, updatedAt: now }).where(eq(leads.id, lead.id));
   if (kind === "counselling") await nudgeStage(db, a, lead, "counselling_scheduled", row.startsAt, now);
+  await markWork(db, lead.id, now);
   return row;
 }
 

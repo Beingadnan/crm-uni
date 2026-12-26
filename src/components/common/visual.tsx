@@ -1,4 +1,5 @@
-import { ArrowDownRight, ArrowUpRight, Building2, FileUp, Footprints, Globe, Handshake, LayoutTemplate, MessageCircle, Minus, MousePointerClick, PenLine, Phone, School, Search, Sparkles, Users } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Building2, FileUp, Footprints, Globe, Handshake, LayoutTemplate, Minus, MousePointerClick, PenLine, Phone, School, Search, Sparkles, Users } from "lucide-react";
+import { WhatsAppIcon } from "@/components/common/WhatsAppIcon";
 import type { LucideIcon } from "lucide-react";
 import type { LeadSource } from "@/db/schema";
 import { SOURCE_LABEL } from "@/lib/sources";
@@ -46,7 +47,7 @@ const SOURCE_ICON: Record<LeadSource, [LucideIcon, string]> = {
   google_lead_form: [LayoutTemplate, "oklch(0.6 0.18 30)"],
   website: [Globe, "oklch(0.55 0.05 258)"],
   landing_page: [MousePointerClick, "oklch(0.55 0.1 258)"],
-  whatsapp: [MessageCircle, "oklch(0.6 0.16 150)"],
+  whatsapp: [WhatsAppIcon, "oklch(0.6 0.16 150)"],
   phone: [Phone, "oklch(0.55 0.12 200)"],
   walk_in: [Footprints, "oklch(0.55 0.12 50)"],
   portal: [School, "oklch(0.55 0.13 290)"],

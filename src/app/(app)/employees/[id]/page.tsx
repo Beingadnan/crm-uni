@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WhatsAppIcon } from "@/components/common/WhatsAppIcon";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, gte, isNull, lt, sql, inArray } from "drizzle-orm";
 import {
@@ -6,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
-  MessageCircle,
   NotebookPen,
   Phone,
   Shuffle,
@@ -45,7 +45,7 @@ const dayFmt = new Intl.DateTimeFormat("en-IN", {
 
 const KIND: Record<string, { icon: typeof Phone; label: string }> = {
   call: { icon: Phone, label: "Call" },
-  whatsapp: { icon: MessageCircle, label: "WhatsApp" },
+  whatsapp: { icon: WhatsAppIcon, label: "WhatsApp" },
   note: { icon: NotebookPen, label: "Note" },
   status_change: { icon: StepForward, label: "Stage" },
   follow_up_set: { icon: StepForward, label: "Follow-up" },

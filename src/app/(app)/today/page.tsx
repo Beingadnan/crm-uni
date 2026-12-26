@@ -20,6 +20,7 @@ import {
   PhoneCall,
   Sparkles,
   Target,
+  Timer,
   UserPlus,
 } from "lucide-react";
 import { EmptyState, PageHeader } from "@/components/common/bits";
@@ -44,12 +45,14 @@ import { taskRows } from "@/lib/tasks";
 import { TaskList } from "@/components/tasks/TaskList";
 import { fmtAgo, OUTCOME_LABEL } from "@/lib/format";
 import { can } from "@/lib/permissions";
-import { redactLead, seesSource } from "@/lib/sourceAccess";
+import { maskLead, redactLead, seesPhone, seesSource } from "@/lib/sourceAccess";
 import { requireMember } from "@/lib/server/session";
 import { getSettings } from "@/lib/settings";
 import { istAt, startOfIstDay } from "@/lib/time";
 import { stageColor } from "@/lib/ui";
 import { monthKey, monthLabel, monthProgress } from "@/lib/targets";
+import { currentBatch } from "@/lib/callClock";
+import { cn } from "@/lib/utils";
 
 export const metadata = { title: "My Dashboard" };
 
@@ -98,6 +101,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const mine = eq(leads.ownerId, me.id);
   const editable = can(me, "leads.edit");
   const src = seesSource(me);
+  const phoneOk = seesPhone(me);
 
   const rows = await db
     .select({ lead: leads })
@@ -303,7 +307,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const card = (l: Lead) => (
     <LeadCard
       key={l.id}
-      lead={redactLead(l, src)}
+      lead={maskLead(redactLead(l, src), phoneOk)}
       stage={st.get(l.statusKey)}
       now={now}
       messages={cfg.messageTemplates}
@@ -319,6 +323,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     .filter((x) => x.n > 0);
 
   const notices = await activeFor(db, { id: me.id, teamId: me.teamId ?? null });
+  const batch = await currentBatch(db, me.id, now);
+  const timeOnly = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
   return (
     <>
       <PageHeader
@@ -342,6 +348,20 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         </Button>
       </PageHeader>
       <AnnouncementBanner items={notices} />
+      {batch ? (
+        <section aria-label="New leads to call" className={cn("flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm", batch.deadline.getTime() - now.getTime() < 5 * 60_000 ? "border-destructive/40 bg-danger-soft" : "border-warning/40 bg-warning-soft")}>
+          <Timer className="size-5 shrink-0" aria-hidden />
+          <p className="min-w-0 flex-1">
+            <b>
+              Call {batch.left} new lead{batch.left === 1 ? "" : "s"} by {timeOnly.format(batch.deadline)}
+            </b>
+            . Save each call with its result. Leads not called by then move to another counsellor.
+          </p>
+          <Link href="/my-leads?view=new" className="font-medium underline">
+            Show them
+          </Link>
+        </section>
+      ) : null}
 
       <section
         aria-label="Your numbers"
@@ -413,7 +433,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <div className="flex min-w-0 flex-col gap-6">
           {next ? (
             <NextUpCard
-              lead={redactLead(next, src)}
+              lead={maskLead(redactLead(next, src), phoneOk)}
               stage={st.get(next.statusKey)}
               now={now}
               messages={cfg.messageTemplates}

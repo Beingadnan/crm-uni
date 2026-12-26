@@ -19,17 +19,17 @@ test("each role gets the menu for how they work", () => {
 
   const counsellor = who("counsellor", true);
   assert.equal(homeFor(counsellor), "/today");
-  assert.deepEqual(hrefs(counsellor), ["/today", "/my-leads", "/follow-ups", "/tasks"]);
+  assert.deepEqual(hrefs(counsellor), ["/today", "/my-leads", "/follow-ups", "/tasks", "/junk", "/admissions"]);
 
   const leader = who("team_leader", false);
   assert.equal(homeFor(leader), "/team-today");
   assert.deepEqual(
     navFor(leader).map((n) => n.label),
-    ["Team Today", "Team Leads", "Tasks", "Team Performance", "Announcements"],
+    ["Team Today", "Team Leads", "Tasks", "Junk", "Admissions", "Team Performance", "Announcements"],
   );
   const callingLeader = who("team_leader", true);
   assert.equal(homeFor(callingLeader), "/today");
-  assert.deepEqual(hrefs(callingLeader), ["/today", "/my-leads", "/follow-ups", "/tasks", "/team-today", "/leads", "/reports", "/announcements"]);
+  assert.deepEqual(hrefs(callingLeader), ["/today", "/my-leads", "/follow-ups", "/tasks", "/junk", "/admissions", "/team-today", "/leads", "/reports", "/announcements"]);
 
   assert.deepEqual(hrefs(who("partner", false)), ["/partner", "/partner/students", "/partner/add", "/partner/commission", "/partner/help", "/partner/profile"]);
 });

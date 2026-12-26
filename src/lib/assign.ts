@@ -4,6 +4,7 @@ import { activities, leads, routingRules, statuses, teamMembers, teams, type Lea
 import type { CrmSettings } from "./defaults.ts";
 import { notify } from "./notify.ts";
 import { istDate, nextShiftStart, onShift, startOfIstDay } from "./time.ts";
+import { startCallClock } from "./callClock.ts";
 
 /** Serialises lead intake and assignment so two leads at once never break the turn order. */
 export const ASSIGN_LOCK = 774_211;
@@ -167,7 +168,7 @@ export async function assignLead(
   lead: Lead,
   cfg: CrmSettings,
   now: Date,
-  opts: { actorId?: string | null; reason?: string; excludeId?: string | null } = {},
+  opts: { actorId?: string | null; reason?: string; excludeId?: string | null; why?: string; meta?: Record<string, unknown> } = {},
 ): Promise<TeamMember | null> {
   const pick = await pickAssignee(tx, lead, cfg, now, opts.excludeId);
   if (!pick) return null;
@@ -185,12 +186,13 @@ export async function assignLead(
     })
     .where(eq(leads.id, lead.id));
   await tx.update(teamMembers).set({ lastAssignedAt: now }).where(eq(teamMembers.id, m.id));
+  await startCallClock(tx, lead.id, m, cfg, now);
   await tx.insert(activities).values({
     leadId: lead.id,
     actorId: opts.actorId ?? null,
     type: lead.ownerId ? "reassigned" : "assigned",
     body: `Given to ${m.name}${opts.reason ? ` (${opts.reason})` : ""}`,
-    meta: { to: m.id, from: lead.ownerId, rule: pick.rule, mode: cfg.distribution.mode },
+    meta: { to: m.id, from: lead.ownerId, rule: pick.rule, mode: cfg.distribution.mode, ...(opts.why ? { why: opts.why } : {}), ...(opts.meta ?? {}) },
     createdAt: now,
   });
   await notify(tx, [m.id], {

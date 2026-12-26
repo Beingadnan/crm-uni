@@ -124,6 +124,8 @@ const generalSchema = z.object({
   mode: z.enum(["round_robin", "load_balanced", "random", "weighted", "performance"]),
   firstCallMinutes: z.coerce.number().int().min(1).max(1440),
   reassignAfterMinutes: z.coerce.number().int().min(0).max(1440),
+  minutesPerLead: z.coerce.number().int().min(0).max(60),
+  staleDays: z.coerce.number().int().min(0).max(60),
   maxUncalled: z.coerce.number().int().min(0).max(500),
   idleMinutes: z.coerce.number().int().min(0).max(480),
   burstCalls: z.coerce.number().int().min(3).max(100),
@@ -139,7 +141,7 @@ export async function saveGeneralAction(_: ActionState, f: FormData): Promise<Ac
     const fallbackIds = f.getAll("fallbackIds").map(String).filter(uuid).slice(0, 20);
     await saveSetting(db, "distribution", { mode: v.data.mode, preferOnShift: f.get("preferOnShift") === "on", fallbackIds, maxUncalled: v.data.maxUncalled });
     await saveSetting(db, "duplicates", { mergeOnEmail: f.get("mergeOnEmail") === "on", flagSameName: f.get("flagSameName") === "on" });
-    await saveSetting(db, "sla", { firstCallMinutes: v.data.firstCallMinutes, reassignAfterMinutes: v.data.reassignAfterMinutes });
+    await saveSetting(db, "sla", { firstCallMinutes: v.data.firstCallMinutes, reassignAfterMinutes: v.data.reassignAfterMinutes, minutesPerLead: v.data.minutesPerLead, staleDays: v.data.staleDays });
     await saveSetting(db, "reEnquiry", { reopenClosed: f.get("reopenClosed") === "on" });
     await saveSetting(db, "monitoring", { idleMinutes: v.data.idleMinutes, burstCalls: v.data.burstCalls, summaryAt: v.data.summaryAt, maxBreakMinutes: v.data.maxBreakMinutes });
     await audit(db, me, "settings.general", "settings", null, v.data);

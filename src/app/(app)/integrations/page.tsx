@@ -93,6 +93,33 @@ export default async function Integrations() {
             </p>
           </CardContent>
         </Card>
+        <Card className="lg:col-span-2" id="calling">
+          <CardHeader>
+            <CardTitle className="font-display">Calling from the computer (Callyzer Quick Call)</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 text-sm">
+            <p className="text-muted-foreground">
+              Each counsellor calls from their own phone while working in the CRM. Every student number in the CRM is shown as
+              &quot;+91 98765 43210&quot;, which the Quick Call extension picks up. Set up once per counsellor:
+            </p>
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>On the work phone (Android), install the Callyzer biz app from the Play Store and sign in.</li>
+              <li>
+                In Chrome on the computer, add the{" "}
+                <a className="font-medium underline" href="https://chromewebstore.google.com/detail/lpggagjnphkfelodjnhbhkkpbgmkpiop" target="_blank" rel="noopener noreferrer">
+                  Quick Call by Callyzer
+                </a>{" "}
+                extension.
+              </li>
+              <li>In the Callyzer app, open More, then Linked Quick Call Extension, and link this Chrome.</li>
+              <li>
+                Open a student in the CRM. Click the call icon next to their number (or select the number, right-click, Call with Quick Call).
+                The phone rings the student.
+              </li>
+              <li>A few seconds later the CRM opens &quot;How did the call go?&quot; for that student. Save the result when the call ends.</li>
+            </ol>
+          </CardContent>
+        </Card>
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="font-display">Next to connect</CardTitle>
@@ -106,9 +133,9 @@ export default async function Integrations() {
               </p>
             </div>
             <div>
-              <p className="font-medium">Telephony (click-to-call, recordings)</p>
+              <p className="font-medium">Call recordings and automatic call logs</p>
               <p className="text-muted-foreground">
-                Needs a provider (for example Exotel or Knowlarity). Until then, Call opens the phone dialer and counsellors log the outcome.
+                Callyzer&apos;s API &amp; Webhook add-on (paid) can send every call to the CRM. Not connected; counsellors log each call&apos;s result.
               </p>
             </div>
             <div>

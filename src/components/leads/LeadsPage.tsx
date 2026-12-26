@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { OUTCOME_LABEL } from "@/lib/format";
 import { asc, desc, isNotNull, isNull, sql } from "drizzle-orm";
-import { CopyCheck, Download, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, CopyCheck, Download, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/components/common/bits";
 import { NativeSelect } from "@/components/common/NativeSelect";
 import { Button } from "@/components/ui/button";
@@ -13,14 +13,26 @@ import { sourceLabel } from "@/lib/intake";
 import { visibleOwners } from "@/lib/leadActions";
 import { can, type Actor } from "@/lib/permissions";
 import { workloadLabel, workloadOf } from "@/lib/members";
-import { seesSource } from "@/lib/sourceAccess";
+import { maskDigits, seesPhone, seesSource } from "@/lib/sourceAccess";
 import { getSettings } from "@/lib/settings";
 import { showsHeat } from "@/lib/score";
 import { leadWhere, type LeadFilters } from "@/lib/server/leadQuery";
 import { cn } from "@/lib/utils";
 import { LeadsTable, type Row } from "./LeadsTable";
+import { startOfIstDay } from "@/lib/time";
 
 const PAGE = 50;
+
+/** A counsellor's own list, split by what to do today so new leads don't drown in old ones. */
+const MINE_VIEWS: [string, string, string][] = [
+  ["today", "New today", "Leads given to you today. Call these first."],
+  ["followups", "Follow-ups due", "Older students whose follow-up time has come."],
+  ["new", "Not called yet", "Every student you have not called yet, from any day."],
+  ["untouched", "Quiet 3+ days", "No calls or notes for 3 days or more."],
+  ["applying", "Applying", "Students with an application in progress."],
+  ["junk", "Junk", "Put aside as junk. Call these when you have time; set a new stage if one turns out real."],
+  ["all", "All my leads", "Everyone you are working with. Admitted students are under My Admissions."],
+];
 
 const ALL_VIEWS: [string, string][] = [
   ["", "All"],
@@ -33,17 +45,23 @@ const ALL_VIEWS: [string, string][] = [
   ["overdue", "Overdue"],
   ["late", "First call late"],
   ["applying", "Applying"],
-  ["admitted", "Admitted"],
   ["lost", "Not converted"],
+  ["junk", "Junk"],
   ["untouched", "Quiet 3+ days"],
   ["repeat", "Repeat enquiries"],
 ];
 
-export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB; f: LeadFilters; mine: boolean }) {
+export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; db: DB; f: LeadFilters; mine: boolean; title?: string }) {
   const cfg = await getSettings(db);
   // Filtering by source or campaign would reveal it, so those filters are owner-only too.
   const src = seesSource(me);
+  const phoneOk = seesPhone(me);
   const f: LeadFilters = { ...input };
+  // My Leads opens on today's new leads, or on due follow-ups when nothing new came in.
+  if (mine && !f.view && !f.q && !f.stage) {
+    const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(leads).where(await leadWhere(db, me, { view: "today" }, { mine }));
+    f.view = c ? "today" : "followups";
+  }
   if (!src) {
     delete f.source;
     delete f.campaign;
@@ -74,7 +92,11 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
     src ? db.selectDistinct({ c: leads.campaign }).from(leads).where(isNotNull(leads.campaign)).orderBy(asc(leads.campaign)).limit(200) : Promise.resolve([]),
   ]);
   const st = new Map(sts.map((s) => [s.key, s]));
-  const VIEWS = ALL_VIEWS.filter(([k]) => (k === "unassigned" || k === "waiting" ? !mine && can(me, "leads.assign") : k === "repeat" ? !mine : true));
+  const VIEWS: [string, string][] = mine
+    ? MINE_VIEWS.map(([k, l]) => [k, l])
+    : ALL_VIEWS.filter(([k]) => (k === "unassigned" || k === "waiting" ? can(me, "leads.assign") : true));
+  const viewHint = mine ? MINE_VIEWS.find(([k]) => k === f.view)?.[2] : undefined;
+  const dayStart = startOfIstDay(now);
   const viewCounts = await Promise.all(
     VIEWS.map(async ([k]) => {
       const w = await leadWhere(db, me, { ...f, view: k || undefined }, { mine });
@@ -104,7 +126,8 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
       id: l.id,
       ref: l.ref,
       name: l.name,
-      phone: formatPhoneSafe(l.phone) || l.email || "",
+      phone: formatPhoneSafe(phoneOk ? l.phone : maskDigits(l.phone)) || l.email || "",
+      mobile: phoneOk ? l.phone : maskDigits(l.phone),
       course: l.course ?? "",
       source: src ? l.source : "other",
       campaign: src ? (l.campaign ?? "") : "",
@@ -122,6 +145,7 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
       closed: !!s?.isClosed,
       tags: l.tags,
       reason: s?.isClosed ? l.closeReason : null,
+      newToday: !!l.assignedAt && l.assignedAt >= dayStart && !s?.isClosed,
     };
   });
   const base = mine ? "/my-leads" : "/leads";
@@ -133,7 +157,7 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
 
   return (
     <>
-      <PageHeader title={mine ? "My Leads" : me.role === "team_leader" ? "Team Leads" : can(me, "leads.view_all") ? "All Leads" : "Leads"} description={`${n.toLocaleString("en-IN")} student${n === 1 ? "" : "s"} in this view`}>
+      <PageHeader title={title ?? (mine ? "My Leads" : me.role === "team_leader" ? "Team Leads" : can(me, "leads.view_all") ? "All Leads" : "Leads")} description={`${n.toLocaleString("en-IN")} student${n === 1 ? "" : "s"} in this view`}>
         {can(me, "leads.export") ? (
           <Button asChild variant="outline" size="sm">
             <a href={`/api/export${qs({ page: undefined, ...(mine ? { mine: "1" } : {}) })}`}>
@@ -177,7 +201,11 @@ export async function LeadsPage({ me, db, f: input, mine }: { me: Actor; db: DB;
             </Link>
           );
         })}
+        <Link href="/admissions" className="-mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 pb-2.5 text-sm text-muted-foreground hover:text-foreground">
+          {mine ? "My Admissions" : "Admissions"} <ArrowUpRight className="size-3.5" aria-hidden />
+        </Link>
       </nav>
+      {viewHint ? <p className="-mt-1 text-sm text-muted-foreground">{viewHint}</p> : null}
 
       <form method="get" role="search" aria-label="Filter leads" className="flex flex-col gap-3">
         {f.view ? <input type="hidden" name="view" value={f.view} /> : null}

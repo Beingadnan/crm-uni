@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, or, sql, type SQL, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, or, sql, type SQL, ne } from "drizzle-orm";
 import type { DB } from "../db/index.ts";
 import {
   activities,
@@ -22,6 +22,7 @@ import { can, type Actor } from "./permissions.ts";
 import { nextMorning, nextShiftStart, type Shift } from "./time.ts";
 import { INTEREST_LEVELS, NEXT_ACTIONS } from "./format.ts";
 import { tellPartner } from "./partnerMilestones.ts";
+import { startCallClock } from "./callClock.ts";
 
 export class ActionError extends Error {}
 
@@ -164,6 +165,11 @@ export async function logCall(db: DB, a: Actor, input: CallInput, cfg: CrmSettin
       to = await stage(db, "invalid");
       nextAt = null;
       break;
+    case "junk":
+      // Put aside in the Junk tab; anyone can call it again later and give it a real stage.
+      to = await stage(db, "junk");
+      nextAt = null;
+      break;
     case "spoke": {
       to = await stage(db, input.statusKey || (from.isContacted ? from.key : "contacted"));
       if (to.isClosed) nextAt = null;
@@ -180,9 +186,21 @@ export async function logCall(db: DB, a: Actor, input: CallInput, cfg: CrmSettin
 
   await db.transaction(async (txRaw) => {
     const tx = txRaw as unknown as DB;
-    await tx
+    // The same result and remark as the last call is not new work (keeps the 3-day clock running).
+    const [prev] = await tx
+      .select({ outcome: activities.outcome, body: activities.body })
+      .from(activities)
+      .where(and(eq(activities.leadId, lead.id), eq(activities.type, "call")))
+      .orderBy(desc(activities.createdAt))
+      .limit(1);
+    const note = input.note?.trim().slice(0, 2000) || null;
+    const newWork = !prev || prev.outcome !== input.outcome || (prev.body ?? null) !== note || to.key !== from.key;
+    const done = await tx
       .update(leads)
       .set({
+        // A logged call stops the first-call clock for the current owner.
+        firstCallAt: lead.firstCallAt ?? now,
+        ...(newWork ? { lastWorkAt: now } : {}),
         attempts,
         statusKey: to.key,
         nextFollowUpAt: nextAt,
@@ -194,7 +212,10 @@ export async function logCall(db: DB, a: Actor, input: CallInput, cfg: CrmSettin
         ...(to.key !== from.key ? { closeReason: reason } : {}),
         pushCount: 0,
       })
-      .where(eq(leads.id, lead.id));
+      // Only if the student is still with the same person: a lead that just moved on can't be logged by its old owner.
+      .where(and(eq(leads.id, lead.id), lead.ownerId ? eq(leads.ownerId, lead.ownerId) : isNull(leads.ownerId)))
+      .returning({ id: leads.id });
+    if (!done.length) throw new ActionError("This student was just moved to someone else. Refresh the page.");
     await tx.insert(activities).values({
       leadId: lead.id,
       actorId: a.id,
@@ -268,6 +289,8 @@ export async function changeStage(
         updatedAt: now,
         stageChangedAt: now,
         closeReason: reason,
+        // A stage change is real work (3-day clock), but not a call (first-call clock keeps running).
+        lastWorkAt: now,
         ...(to.isContacted && !lead.firstContactedAt ? { firstContactedAt: now } : {}),
       })
       .where(eq(leads.id, lead.id));
@@ -399,6 +422,8 @@ export async function reassign(db: DB, a: Actor, leadIds: string[], toId: string
             ...(lead.statusKey === "new_enquiry" ? { statusKey: "assigned", stageChangedAt: now } : {}),
           })
           .where(eq(leads.id, lead.id));
+        // A lead given by hand gets a fresh first-call clock for its new owner.
+        await startCallClock(tx, lead.id, target, cfg, now);
         // Keep the team move in the history too, not just the person.
         const [prev] = lead.ownerId ? await tx.select({ name: teamMembers.name, teamId: teamMembers.teamId }).from(teamMembers).where(eq(teamMembers.id, lead.ownerId)) : [];
         const teamIds = [prev?.teamId, target.teamId].filter((x): x is string => !!x);
