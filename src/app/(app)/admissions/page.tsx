@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { BadgeIndianRupee, CalendarCheck, GraduationCap, Hourglass, School, Wallet } from "lucide-react";
+import { BadgeIndianRupee, CalendarCheck, FileText, GraduationCap, Hourglass, School, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/common/bits";
 import { Kpi, PersonAvatar, StagePill } from "@/components/common/visual";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -138,7 +139,15 @@ export default async function Admissions({ searchParams }: { searchParams: Promi
       <PageHeader
         title={seesTeam ? "Admissions" : "My Admissions"}
         description={seesTeam ? "Every student who took admission: who brought them in, whether they have enrolled, and fees left." : "Your students who took admission, whether they have enrolled, and fees left."}
-      />
+      >
+        {seesTeam ? (
+          <Button asChild size="sm" variant="outline">
+            <Link href="/applications">
+              <FileText /> Applications in progress
+            </Link>
+          </Button>
+        ) : null}
+      </PageHeader>
 
       <section aria-label="Admission numbers" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Kpi label="Admissions this month" value={thisMonthCount} icon={CalendarCheck} hue={155} href={qs({ period: "month" })} />

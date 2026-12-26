@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, asc, isNull, ne, sql } from "drizzle-orm";
-import { Plus } from "lucide-react";
+import { Plus, UsersRound } from "lucide-react";
 import { PageHeader } from "@/components/common/bits";
 import { DeleteMemberDialog } from "@/components/admin/DeleteMemberDialog";
 import { MemberDialog } from "@/components/admin/MemberDialog";
@@ -38,6 +38,11 @@ export default async function Employees() {
   return (
     <>
       <PageHeader title="Employees" description="Who can sign in, their role, shift, daily lead limit and leave.">
+        <Button asChild size="sm" variant="outline">
+          <Link href="/teams">
+            <UsersRound /> Teams
+          </Link>
+        </Button>
         <MemberDialog
           teams={teamOpts}
           canMakeSuper={canSuper}

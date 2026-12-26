@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { OUTCOME_LABEL } from "@/lib/format";
 import { asc, desc, isNotNull, isNull, sql } from "drizzle-orm";
-import { ArrowUpRight, CopyCheck, Download, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { AlarmClock, ArrowUpRight, ChevronDown, Columns3, CopyCheck, Download, MoreHorizontal, PhoneMissed, Plus, Search, SlidersHorizontal, Sparkles, Upload, UserX, type LucideIcon } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { isOnline } from "@/lib/presence";
 import { PageHeader } from "@/components/common/bits";
 import { NativeSelect } from "@/components/common/NativeSelect";
 import { Button } from "@/components/ui/button";
@@ -34,19 +36,23 @@ const MINE_VIEWS: [string, string, string][] = [
   ["all", "All my leads", "Everyone you are working with. Admitted students are under My Admissions."],
 ];
 
+/** The few lists a manager checks most; the rest sit under "More views". */
 const ALL_VIEWS: [string, string][] = [
-  ["", "All"],
   ["open", "Open"],
-  ["unassigned", "Unassigned"],
-  ["waiting", "Unassigned 1h+"],
-  ["due", "Due now"],
-  ["hot", "Hot"],
-  ["new", "New, not called"],
+  ["today", "New today"],
+  ["unassigned", "Waiting"],
   ["overdue", "Overdue"],
-  ["late", "First call late"],
+  ["hot", "Hot"],
   ["applying", "Applying"],
   ["lost", "Not converted"],
   ["junk", "Junk"],
+  ["all", "All"],
+];
+const MORE_VIEWS: [string, string][] = [
+  ["late", "First call late"],
+  ["due", "Due now"],
+  ["new", "Never called"],
+  ["waiting", "Waiting over 1 hour"],
   ["untouched", "Quiet 3+ days"],
   ["repeat", "Repeat enquiries"],
 ];
@@ -62,6 +68,8 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
     const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(leads).where(await leadWhere(db, me, { view: "today" }, { mine }));
     f.view = c ? "today" : "followups";
   }
+  // Managers open on the students still being worked, not the whole history.
+  if (!mine && !f.view) f.view = "open";
   if (!src) {
     delete f.source;
     delete f.campaign;
@@ -97,13 +105,16 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
     : ALL_VIEWS.filter(([k]) => (k === "unassigned" || k === "waiting" ? can(me, "leads.assign") : true));
   const viewHint = mine ? MINE_VIEWS.find(([k]) => k === f.view)?.[2] : undefined;
   const dayStart = startOfIstDay(now);
-  const viewCounts = await Promise.all(
-    VIEWS.map(async ([k]) => {
-      const w = await leadWhere(db, me, { ...f, view: k || undefined }, { mine });
-      const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(leads).where(w);
-      return c;
-    }),
-  );
+  // Every tab count (and, for managers, the attention tiles) in one query instead of one per tab.
+  const countWheres = await Promise.all([
+    ...VIEWS.map(([k]) => leadWhere(db, me, { ...f, view: k || undefined }, { mine })),
+    ...(mine ? [] : (["unassigned", "late", "overdue", "today"] as const).map((k) => leadWhere(db, me, { view: k }, { mine }))),
+  ]);
+  const [countRow] = await db
+    .select(Object.fromEntries(countWheres.map((w, i) => [`c${i}`, sql<number>`(count(*) filter (where ${w ?? sql`true`}))::int`])))
+    .from(leads);
+  const counted = countWheres.map((_, i) => Number((countRow as Record<string, number>)[`c${i}`] ?? 0));
+  const viewCounts = counted.slice(0, VIEWS.length);
   const who = new Map(team.map((t) => [t.id, t.name]));
   const teamList = await db.select({ id: teams.id, name: teams.name, leaderId: teams.leaderId }).from(teams).orderBy(asc(teams.name));
   const teamOf = new Map(team.map((t) => [t.id, teamList.find((x) => x.id === t.teamId)?.name ?? null]));
@@ -111,6 +122,11 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
   const assignable = visibleTeam.filter((t) => t.active);
   const load = can(me, "leads.assign") ? await workloadOf(db, assignable.map((t) => t.id)) : new Map();
   const showOwner = !mine;
+  // Manager view: what needs a look right now, across everything they can see (not the current filters).
+  const attention = mine ? null : counted.slice(VIEWS.length);
+  const counsellors = !mine && can(me, "leads.assign") ? assignable.filter((t) => t.receivesLeads) : [];
+  const signedIn = counsellors.filter((t) => isOnline(t, now)).length;
+  const filtered = Object.keys(f).some((k) => k !== "view" && k !== "page");
   const lastCalls = rows.length
     ? new Map(
         (
@@ -158,17 +174,42 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
   return (
     <>
       <PageHeader title={title ?? (mine ? "My Leads" : me.role === "team_leader" ? "Team Leads" : can(me, "leads.view_all") ? "All Leads" : "Leads")} description={`${n.toLocaleString("en-IN")} student${n === 1 ? "" : "s"} in this view`}>
-        {can(me, "leads.export") ? (
-          <Button asChild variant="outline" size="sm">
-            <a href={`/api/export${qs({ page: undefined, ...(mine ? { mine: "1" } : {}) })}`}>
-              <Download /> Export CSV
-            </a>
-          </Button>
+        {can(me, "leads.export") || !mine ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" aria-label="More actions">
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {can(me, "leads.export") ? (
+                <DropdownMenuItem asChild>
+                  <a href={`/api/export${qs({ page: undefined, ...(mine ? { mine: "1" } : {}) })}`}>
+                    <Download /> Export this list (CSV)
+                  </a>
+                </DropdownMenuItem>
+              ) : null}
+              {!mine ? (
+                <DropdownMenuItem asChild>
+                  <Link href="/pipeline">
+                    <Columns3 /> Pipeline board
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
+              {can(me, "leads.delete") && !mine ? (
+                <DropdownMenuItem asChild>
+                  <Link href="/leads/duplicates">
+                    <CopyCheck /> Find duplicates
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
-        {can(me, "leads.delete") && !mine ? (
-          <Button asChild size="sm" variant="outline">
-            <Link href="/leads/duplicates">
-              <CopyCheck /> Duplicates
+        {can(me, "leads.import") && !mine ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href="/import">
+              <Upload /> Upload leads
             </Link>
           </Button>
         ) : null}
@@ -180,6 +221,78 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
           </Button>
         ) : null}
       </PageHeader>
+
+      {attention ? (
+        <section aria-label="Needs your attention" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {(
+            [
+              can(me, "leads.assign")
+                ? { k: "unassigned", label: "Waiting for a counsellor", c: attention[0], hint: counsellors.length ? `${signedIn} of ${counsellors.length} counsellors signed in now` : "No counsellors take leads yet", Icon: UserX }
+                : null,
+              { k: "late", label: "First call late", c: attention[1], hint: "New students not called in time", Icon: PhoneMissed },
+              { k: "overdue", label: "Follow-ups overdue", c: attention[2], hint: "Promised call times that have passed", Icon: AlarmClock },
+              { k: "today", label: "New today", c: attention[3], hint: "Students who came in today", Icon: Sparkles },
+            ] satisfies ({ k: string; label: string; c: number; hint: string; Icon: LucideIcon } | null)[]
+          )
+            .filter((x) => x !== null)
+            .map(({ k, label, c, hint, Icon }) => {
+              const bad = k !== "today" && c > 0;
+              return (
+                <Link
+                  key={k}
+                  href={`${base}?view=${k}`}
+                  aria-current={f.view === k ? "page" : undefined}
+                  className={cn(
+                    "group flex items-start justify-between gap-2 rounded-xl border bg-card p-3 shadow-card sm:p-4 transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    f.view === k && "border-primary",
+                    bad && "border-destructive/30",
+                  )}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm text-muted-foreground">{label}</span>
+                    <span className={cn("mt-1 block text-2xl font-semibold tabular", bad && "text-destructive")}>{c.toLocaleString("en-IN")}</span>
+                    <span className="mt-1 hidden text-xs text-muted-foreground sm:block">{hint}</span>
+                  </span>
+                  <Icon className={cn("size-5 shrink-0 text-muted-foreground", bad && "text-destructive")} aria-hidden />
+                </Link>
+              );
+            })}
+        </section>
+      ) : null}
+
+      {counsellors.length ? (
+        <section aria-labelledby="who-h" className="flex flex-col gap-2">
+          <h2 id="who-h" className="text-sm font-medium text-muted-foreground">
+            Your counsellors
+          </h2>
+          <ul className="flex flex-wrap gap-2">
+            {counsellors.map((t) => {
+              const on = isOnline(t, now);
+              const w = load.get(t.id);
+              const picked = f.owner === t.id;
+              return (
+                <li key={t.id}>
+                  <Link
+                    href={picked ? `${base}?view=${f.view ?? "open"}` : `${base}?view=${f.view ?? "open"}&owner=${t.id}`}
+                    aria-pressed={picked}
+                    title={on ? "Signed in and on shift: getting new leads" : "Not signed in or off shift: no new leads"}
+                    className={cn(
+                      "inline-flex min-h-10 items-center gap-2 rounded-full border bg-card px-3 text-sm transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      picked && "border-primary bg-accent",
+                    )}
+                  >
+                    <span className={cn("size-2 rounded-full", on ? "bg-success" : "bg-muted-foreground/40")} aria-hidden />
+                    <span className="font-medium">{t.name}</span>
+                    <span className="text-muted-foreground tabular">{w?.open ?? 0} open</span>
+                    {w?.overdue ? <span className="rounded bg-danger-soft px-1.5 text-xs text-destructive tabular">{w.overdue} overdue</span> : null}
+                    <span className="sr-only">{on ? ", signed in" : ", not signed in"}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       <nav aria-label="Views" className="-mb-2 flex gap-1 overflow-x-auto border-b">
         {VIEWS.map(([k, l], i) => {
@@ -201,6 +314,25 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
             </Link>
           );
         })}
+        {!mine ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={cn(
+                "-mb-px flex shrink-0 items-center gap-1 border-b-2 px-3 pb-2.5 text-sm",
+                MORE_VIEWS.some(([k]) => k === f.view) ? "border-brand font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {MORE_VIEWS.find(([k]) => k === f.view)?.[1] ?? "More views"} <ChevronDown className="size-3.5" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {MORE_VIEWS.filter(([k]) => k !== "waiting" || can(me, "leads.assign")).map(([k, l]) => (
+                <DropdownMenuItem key={k} asChild>
+                  <Link href={`${base}${qs({ view: k, page: undefined })}`}>{l}</Link>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         <Link href="/admissions" className="-mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 pb-2.5 text-sm text-muted-foreground hover:text-foreground">
           {mine ? "My Admissions" : "Admissions"} <ArrowUpRight className="size-3.5" aria-hidden />
         </Link>
@@ -246,7 +378,7 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
           <Button type="submit" size="sm">
             Apply
           </Button>
-          {Object.keys(f).some((k) => k !== "view" && k !== "page") ? (
+          {filtered ? (
             <Button asChild variant="ghost" size="sm">
               <Link href={`${base}${f.view ? `?view=${f.view}` : ""}`}>Clear filters</Link>
             </Button>
@@ -319,6 +451,36 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
           </div>
         </details>
       </form>
+
+      {n === 0 && !mine && !filtered && (f.view === "open" || f.view === "all") ? (
+        <section className="flex flex-col items-start gap-3 rounded-xl border border-dashed bg-card p-6">
+          <h2 className="text-lg">No students yet</h2>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            New enquiries arrive here by themselves from your Meta lead forms, the website and Google lead forms once they are connected, and from partners. Each one goes to a signed-in counsellor. To bring in an existing list, upload an Excel or CSV file.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {can(me, "leads.import") ? (
+              <Button asChild size="sm">
+                <Link href="/import">
+                  <Upload /> Upload leads
+                </Link>
+              </Button>
+            ) : null}
+            {can(me, "leads.edit") ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href="/leads/new">
+                  <Plus /> Add one lead
+                </Link>
+              </Button>
+            ) : null}
+            {can(me, "settings.manage") ? (
+              <Button asChild size="sm" variant="ghost">
+                <Link href="/integrations">Connect lead sources</Link>
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <LeadsTable
         showSource={src}

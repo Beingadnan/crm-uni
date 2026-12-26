@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { Plug, Upload, Zap } from "lucide-react";
 import { PageHeader } from "@/components/common/bits";
 import { CourseForm } from "@/components/admin/CourseForm";
 import { BusinessForm, CustomFieldsEditor, GeneralForm, ListsForm, PermissionsForm, RuleForm, StageRow, TemplatesEditor } from "@/components/admin/SettingsForms";
@@ -168,7 +169,23 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Settings" description="Configure once; the CRM runs the rest." />
+      <PageHeader title="Settings" description="Configure once; the CRM runs the rest.">
+        <Button asChild size="sm" variant="outline">
+          <Link href="/integrations">
+            <Plug /> Lead sources
+          </Link>
+        </Button>
+        <Button asChild size="sm" variant="outline">
+          <Link href="/automation">
+            <Zap /> Automation
+          </Link>
+        </Button>
+        <Button asChild size="sm" variant="outline">
+          <Link href="/import">
+            <Upload /> Import
+          </Link>
+        </Button>
+      </PageHeader>
       <nav className="flex flex-wrap gap-2" aria-label="Settings sections">
         {TABS.map(([k, l]) => (
           <Button key={k} asChild size="sm" variant={tab === k ? "default" : "outline"}>

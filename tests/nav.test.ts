@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TeamMember } from "../src/db/schema.ts";
-import { homeFor, navFor } from "../src/lib/nav.ts";
+import { homeFor, menuParent, navFor } from "../src/lib/nav.ts";
 import { actorOf, DEFAULT_ROLE_PERMISSIONS } from "../src/lib/permissions.ts";
 
 const who = (role: TeamMember["role"], receivesLeads: boolean) =>
@@ -11,11 +11,15 @@ const hrefs = (a: ReturnType<typeof who>, owns = false) => navFor(a, owns).map((
 test("each role gets the menu for how they work", () => {
   const owner = who("super_admin", false);
   assert.ok(!hrefs(owner).includes("/my-leads") && !hrefs(owner).includes("/follow-ups") && !hrefs(owner).includes("/today"));
-  assert.ok(["/overview", "/team-today", "/leads", "/employees", "/partners", "/reports"].every((h) => hrefs(owner).includes(h)));
+  // Only the pages the owner opens every day; the rest are linked from those pages.
+  assert.deepEqual(hrefs(owner), ["/overview", "/team-today", "/leads", "/admissions", "/partners", "/reports", "/employees", "/settings"]);
+  assert.equal(menuParent("/teams"), "/employees");
+  assert.equal(menuParent("/integrations"), "/settings");
+  assert.equal(menuParent("/leads/123"), undefined);
   assert.equal(homeFor(owner), "/overview");
   // The owner never gets the calling pages; students in their name are flagged on Overview instead.
   assert.ok(!hrefs(owner, true).includes("/my-leads"));
-  assert.ok(hrefs(who("super_admin", true)).includes("/today"));
+  assert.deepEqual(hrefs(who("super_admin", true)).slice(0, 3), ["/today", "/my-leads", "/follow-ups"]);
 
   const counsellor = who("counsellor", true);
   assert.equal(homeFor(counsellor), "/today");

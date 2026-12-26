@@ -36,7 +36,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PersonAvatar } from "@/components/common/visual";
-import type { NavItem } from "@/lib/nav";
+import { menuParent, type NavItem } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -112,7 +112,9 @@ function Links({ items, counts, onNavigate }: { items: NavItem[]; counts: Record
             .filter((i) => i.group === g)
             .map((i) => {
               const Icon = ICONS[i.icon] ?? Users;
-              const active = path === i.href || (i.href !== "/" && i.href !== "/partner" && path.startsWith(`${i.href}/`) && !(i.href === "/leads" && path === "/leads/new"));
+              const own = (href: string) => path === href || (href !== "/" && href !== "/partner" && path.startsWith(`${href}/`) && !(href === "/leads" && path === "/leads/new"));
+              // A page that isn't in this menu lights up the item that leads to it.
+              const active = own(i.href) || (!items.some((x) => own(x.href)) && menuParent(path) === i.href);
               const c = counts[i.href];
               return (
                 <Link

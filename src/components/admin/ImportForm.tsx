@@ -109,8 +109,25 @@ export function ImportForm({
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
           <p className="text-sm text-muted-foreground">
-            Excel (.xlsx) or CSV, first sheet only. From Google Sheets: File, Download, .xlsx or CSV. Up to 5,000 rows at a time.
+            Excel (.xlsx) or CSV, first sheet only. From Google Sheets: File, Download, .xlsx or CSV. Up to 5,000 rows at a time. Each row needs a mobile number or an email.
+            Students already in the CRM are matched by mobile or email, not added twice. Next you choose who gets them: shared out automatically among signed-in counsellors (they wait in Unassigned if nobody is signed in), the Counsellor column in the file, or one person.
           </p>
+          <button
+            type="button"
+            className="w-fit text-sm font-medium underline underline-offset-2"
+            onClick={() => {
+              // Column names the importer recognises, so a filled-in copy maps itself.
+              const csv = "Name,Mobile,Email,City,Course,University,Admission session,Counsellor,Notes\n";
+              const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "leads-template.csv";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            Download a blank template
+          </button>
           <Input type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => onFile(e.target.files?.[0])} className="max-w-md" />
           {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
         </CardContent>

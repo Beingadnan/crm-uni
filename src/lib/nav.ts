@@ -26,6 +26,14 @@ export const worksLeads = (a: Actor, ownsOpenLeads = false) => {
  */
 const COUNSELLOR_MENU = ["/today", "/my-leads", "/follow-ups", "/tasks", "/junk", "/admissions"];
 const LEADER_MENU = ["/team-today", "/leads", "/tasks", "/junk", "/admissions", "/reports", "/announcements"];
+/**
+ * The owner's and admins' menu: only the pages they open every day. Everything else is one click
+ * from these pages (Junk and Upload on All Leads; Tasks, Help, Calendar and Announcements on Team
+ * Today; Applications on Admissions; Campaigns on Reports; Teams on Employees; Import, Automation
+ * and Integrations on Settings).
+ */
+const OWNER_MENU = ["/overview", "/team-today", "/leads", "/admissions", "/partners", "/reports", "/employees", "/settings"];
+const OWN_WORK = ["/today", "/my-leads", "/follow-ups"];
 
 /** The menu from the CRM plan (section 19). Only sections that are built, and only those the role may use. */
 const NAV: Def[] = [
@@ -80,7 +88,13 @@ export function navFor(a: Actor, ownsOpenLeads = false): NavItem[] {
   if (a.role === "partner") return PARTNER_NAV;
   const own = worksLeads(a, ownsOpenLeads);
   const fixed =
-    a.role === "counsellor" ? COUNSELLOR_MENU : a.role === "team_leader" ? [...(own ? COUNSELLOR_MENU : []), ...LEADER_MENU.filter((h) => !own || h !== "/tasks")] : null;
+    a.role === "counsellor"
+      ? COUNSELLOR_MENU
+      : a.role === "team_leader"
+        ? [...(own ? COUNSELLOR_MENU : []), ...LEADER_MENU.filter((h) => !own || h !== "/tasks")]
+        : OWNER_ROLES.has(a.role)
+          ? [...(own ? OWN_WORK : []), ...OWNER_MENU]
+          : null;
   const items = NAV.filter((n) => (fixed ? fixed.includes(n.href) : true) && n.show(a, ownsOpenLeads)).map(
     ({ show: _show, ...n }) => (void _show, { ...n, label: labelFor(a, n) }),
   );
@@ -97,4 +111,24 @@ export function homeFor(a: Actor): string {
   // Managers of a team or branch start on who is working; owners and admins on the business view.
   if (can(a, "reports.view") && seesOthers(a) && !can(a, "leads.view_all")) return "/team-today";
   return can(a, "reports.view") ? "/overview" : "/today";
+}
+
+/** Pages left out of the owner's menu, and the menu item that leads to them (kept lit while there). */
+const PARENT: Record<string, string> = {
+  "/teams": "/employees",
+  "/integrations": "/settings",
+  "/automation": "/settings",
+  "/import": "/settings",
+  "/campaigns": "/reports",
+  "/applications": "/admissions",
+  "/junk": "/leads",
+  "/pipeline": "/leads",
+  "/tasks": "/team-today",
+  "/help": "/team-today",
+  "/calendar": "/team-today",
+  "/announcements": "/team-today",
+};
+export function menuParent(path: string): string | undefined {
+  const top = "/" + (path.split("/")[1] ?? "");
+  return PARENT[top];
 }

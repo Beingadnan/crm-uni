@@ -188,6 +188,8 @@ export default async function TeamToday({ searchParams }: { searchParams: Promis
           ["/leads?view=overdue", "Overdue follow-ups"],
           ["/help", `Help requests${helpTotal ? ` (${helpTotal})` : ""}`],
           ["/tasks?who=team", "Team tasks"],
+          ["/calendar", "Calendar"],
+          ["/pipeline", "Pipeline board"],
           ["/reports", "Team performance"],
           ["/leads", "Team leads"],
         ].map(([href, label]) => (
