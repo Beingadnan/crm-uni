@@ -4,3 +4,6 @@ node_modules
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
+
+# Claude sync files and local data copies (student data must not go into git)
+.sync/
