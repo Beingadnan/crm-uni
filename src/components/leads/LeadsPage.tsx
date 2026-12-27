@@ -1,3 +1,4 @@
+import { canSendCampaigns } from "@/lib/outreach";
 import Link from "next/link";
 import { OUTCOME_LABEL } from "@/lib/format";
 import { asc, desc, isNotNull, isNull, sql } from "drizzle-orm";
@@ -494,6 +495,7 @@ export async function LeadsPage({ me, db, f: input, mine, title }: { me: Actor; 
         canAssign={can(me, "leads.assign")}
         canEdit={can(me, "leads.edit")}
         canDelete={can(me, "leads.delete")}
+        canCampaign={canSendCampaigns(me)}
       />
 
       {n > PAGE ? (

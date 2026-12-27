@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { PhoneText } from "./PhoneText";
 import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Send } from "lucide-react";
 import { bulkPriorityAction, bulkStageAction, bulkTagAction, deleteLeadsAction, previewTeamAssignAction, reassignAction } from "@/app/actions/leads";
 import { NativeSelect } from "@/components/common/NativeSelect";
 import { useToastState } from "@/components/common/useToastState";
@@ -58,7 +60,9 @@ function Bulk({
   canDelete,
   onDone,
   teams = [],
+  canCampaign = false,
 }: {
+  canCampaign?: boolean;
   teams?: { id: string; name: string }[];
   selected: string[];
   people: { id: string; label: string }[];
@@ -101,9 +105,24 @@ function Bulk({
   useToastState(b);
   useToastState(c);
   const hidden = selected.map((id) => <input key={id} type="hidden" name="leadId" value={id} />);
+  const router = useRouter();
   return (
     <div className="sticky top-16 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-primary/20 bg-card p-2.5 shadow-pop">
       <span className="rounded-md bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground tabular">{selected.length} selected</span>
+      {canCampaign ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            try {
+              sessionStorage.setItem("outreach.pickedLeads", JSON.stringify(selected));
+            } catch {}
+            router.push("/outreach/new?picked=1");
+          }}
+        >
+          <Send className="size-4" aria-hidden /> Send campaign
+        </Button>
+      ) : null}
       {canAssign ? (
         <ActionForm action={actA} state={a} className="flex items-center gap-2">
           {hidden}
@@ -244,7 +263,9 @@ export function LeadsTable({
   reasons,
   tags,
   showSource = false,
+  canCampaign = false,
 }: {
+  canCampaign?: boolean;
   teams?: { id: string; name: string }[];
   showSource?: boolean;
   rows: Row[];
@@ -258,12 +279,12 @@ export function LeadsTable({
   canDelete: boolean;
 }) {
   const [sel, setSel] = useState<string[]>([]);
-  const bulk = canAssign || canEdit || canDelete;
+  const bulk = canAssign || canEdit || canDelete || canCampaign;
   const all = rows.length > 0 && sel.length === rows.length;
   return (
     <div className="flex flex-col gap-3">
       {bulk && sel.length ? (
-        <Bulk teams={teams} selected={sel} people={people} stages={stages} reasons={reasons} tags={tags} canAssign={canAssign} canEdit={canEdit} canDelete={canDelete} onDone={() => setSel([])} />
+        <Bulk teams={teams} selected={sel} people={people} stages={stages} reasons={reasons} tags={tags} canAssign={canAssign} canEdit={canEdit} canDelete={canDelete} canCampaign={canCampaign} onDone={() => setSel([])} />
       ) : null}
       <div className="overflow-hidden rounded-xl border bg-card shadow-card">
         <Table>

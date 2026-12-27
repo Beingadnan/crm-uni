@@ -32,7 +32,7 @@ const LEADER_MENU = ["/team-today", "/leads", "/tasks", "/junk", "/admissions", 
  * Today; Applications on Admissions; Campaigns on Reports; Teams on Employees; Import, Automation
  * and Integrations on Settings).
  */
-const OWNER_MENU = ["/overview", "/team-today", "/leads", "/admissions", "/partners", "/reports", "/employees", "/settings"];
+const OWNER_MENU = ["/overview", "/team-today", "/leads", "/admissions", "/partners", "/outreach", "/reports", "/employees", "/settings"];
 const OWN_WORK = ["/today", "/my-leads", "/follow-ups"];
 
 /** The menu from the CRM plan (section 19). Only sections that are built, and only those the role may use. */
@@ -51,6 +51,7 @@ const NAV: Def[] = [
   { href: "/applications", label: "Applications", icon: "file-text", group: "Admissions", show: any("leads.edit", "leads.view_all", "leads.view_branch", "leads.view_team") },
   { href: "/admissions", label: "Admissions", icon: "graduation-cap", group: "Admissions", show: any("leads.edit", "leads.view_all", "leads.view_branch", "leads.view_team", "payments.manage") },
   { href: "/campaigns", label: "Campaigns", icon: "megaphone", group: "Insights", show: (a) => can(a, "campaigns.view") && can(a, "leads.view_source") },
+  { href: "/outreach", label: "Outreach", icon: "send", group: "Insights", show: (a) => a.role === "super_admin" || a.role === "admin" || can(a, "outreach.send") },
   { href: "/reports", label: "Reports & Analytics", icon: "chart-column", group: "Insights", show: any("reports.view") },
   { href: "/help", label: "Help Requests", icon: "life-buoy", group: "People", show: (a) => a.role !== "partner" && any("leads.assign", "team.manage")(a) },
   { href: "/announcements", label: "Announcements", icon: "megaphone", group: "People", show: (a) => a.role === "team_leader" || any("team.manage", "settings.manage")(a) },

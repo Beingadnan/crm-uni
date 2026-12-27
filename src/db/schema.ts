@@ -65,6 +65,7 @@ export const activityEnum = pgEnum("activity_type", [
   "document",
   "payment",
   "automation",
+  "campaign",
 ]);
 
 export const outcomeEnum = pgEnum("call_outcome", [
@@ -873,6 +874,123 @@ export const auditLog = pgTable(
   (t) => [index("audit_created_idx").on(t.createdAt)],
 );
 
+/* ---------- Outreach: templates, campaigns, opt-outs ---------- */
+
+export const channelEnum = pgEnum("message_channel", ["email", "whatsapp", "sms", "voice"]);
+export const templateStatusEnum = pgEnum("template_status", ["draft", "approved", "archived"]);
+export const campaignStatusEnum = pgEnum("campaign_status", ["draft", "scheduled", "sending", "paused", "done", "cancelled"]);
+export const messageStatusEnum = pgEnum("message_status", ["queued", "sent", "delivered", "opened", "clicked", "replied", "failed", "skipped"]);
+
+/** A message the team writes once and sends in campaigns. Only approved templates can be sent. */
+export const messageTemplates = pgTable(
+  "message_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channel: channelEnum("channel").notNull(),
+    name: text("name").notNull(),
+    /** Email subject line; unused for other channels. */
+    subject: text("subject"),
+    body: text("body").notNull(),
+    status: templateStatusEnum("status").notNull().default("draft"),
+    /** Hero Education's approval reference for material about a university (agreement, 5 Dec 2026). */
+    heroRef: text("hero_ref"),
+    /** For WhatsApp: the template name as approved by Meta. For SMS: the DLT template ID. */
+    providerRef: text("provider_ref"),
+    createdById: uuid("created_by_id").references(() => teamMembers.id, { onDelete: "set null" }),
+    approvedById: uuid("approved_by_id").references(() => teamMembers.id, { onDelete: "set null" }),
+    approvedAt: ts("approved_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("message_templates_channel_idx").on(t.channel, t.status)],
+);
+
+export type AudienceFilters = {
+  stage?: string;
+  source?: string;
+  owner?: string;
+  course?: string;
+  view?: string;
+  from?: string;
+  to?: string;
+  tag?: string;
+  /** Hand-picked students; when set, only these (still inside the sender's scope). */
+  leadIds?: string[];
+};
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    channel: channelEnum("channel").notNull(),
+    templateId: uuid("template_id").references(() => messageTemplates.id, { onDelete: "set null" }),
+    /** The template as it was when the campaign started, so later edits don't change what was sent. */
+    subject: text("subject"),
+    body: text("body").notNull(),
+    filters: jsonb("filters").$type<AudienceFilters>().notNull().default({}),
+    status: campaignStatusEnum("status").notNull().default("draft"),
+    /** Test mode records everything but sends nothing to students. */
+    testMode: boolean("test_mode").notNull().default(true),
+    scheduledAt: ts("scheduled_at"),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    total: integer("total").notNull().default(0),
+    skipped: integer("skipped").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => teamMembers.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("campaigns_status_idx").on(t.status, t.scheduledAt)],
+);
+
+/** One student in one campaign. */
+export const campaignMessages = pgTable(
+  "campaign_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    /** Email address or 10-digit mobile the message goes to. */
+    address: text("address").notNull(),
+    status: messageStatusEnum("status").notNull().default("queued"),
+    /** Why it was skipped or failed, in plain words. */
+    reason: text("reason"),
+    providerId: text("provider_id"),
+    attempts: smallint("attempts").notNull().default(0),
+    sentAt: ts("sent_at"),
+    deliveredAt: ts("delivered_at"),
+    openedAt: ts("opened_at"),
+    clickedAt: ts("clicked_at"),
+    repliedAt: ts("replied_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("campaign_messages_lead_uq").on(t.campaignId, t.leadId),
+    index("campaign_messages_status_idx").on(t.campaignId, t.status),
+    index("campaign_messages_lead_idx").on(t.leadId),
+  ],
+);
+
+/** People who asked not to get campaign messages. "all" blocks every channel. */
+export const contactOptouts = pgTable(
+  "contact_optouts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** email, whatsapp, sms, voice or all. */
+    channel: text("channel").notNull(),
+    /** Lower-case email or 10-digit mobile. */
+    address: text("address").notNull(),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    createdById: uuid("created_by_id").references(() => teamMembers.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("contact_optouts_uq").on(t.channel, t.address)],
+);
+
 export type TeamMember = typeof teamMembers.$inferSelect;
 export type Lead = typeof leads.$inferSelect;
 export type NewLead = typeof leads.$inferInsert;
@@ -891,3 +1009,7 @@ export type Appointment = typeof appointments.$inferSelect;
 export type Automation = typeof automations.$inferSelect;
 export type LeadSource = (typeof sourceEnum.enumValues)[number];
 export type CallOutcome = (typeof outcomeEnum.enumValues)[number];
+export type MessageTemplate = typeof messageTemplates.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type CampaignMessage = typeof campaignMessages.$inferSelect;
+export type Channel = (typeof channelEnum.enumValues)[number];

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Send,
   Activity,
   Trash2,
   BadgeIndianRupee,
@@ -48,6 +49,7 @@ const ICONS: Record<string, LucideIcon> = {
   "alarm-clock": AlarmClock,
   kanban: Kanban,
   megaphone: Megaphone,
+  send: Send,
   "chart-column": ChartColumn,
   "id-card": IdCard,
   "users-round": UsersRound,

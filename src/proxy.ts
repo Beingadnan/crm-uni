@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth, devLoginEnabled } from "./lib/server/auth.ts";
 
-const PUBLIC = ["/sign-in", "/sign-out", "/api/intake", "/api/cron", "/no-access"];
+const PUBLIC = ["/sign-in", "/sign-out", "/api/intake", "/api/cron", "/no-access", "/unsubscribe"];
 
 let guard: ((req: NextRequest) => Promise<NextResponse>) | undefined;
 

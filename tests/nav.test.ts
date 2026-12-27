@@ -12,7 +12,7 @@ test("each role gets the menu for how they work", () => {
   const owner = who("super_admin", false);
   assert.ok(!hrefs(owner).includes("/my-leads") && !hrefs(owner).includes("/follow-ups") && !hrefs(owner).includes("/today"));
   // Only the pages the owner opens every day; the rest are linked from those pages.
-  assert.deepEqual(hrefs(owner), ["/overview", "/team-today", "/leads", "/admissions", "/partners", "/reports", "/employees", "/settings"]);
+  assert.deepEqual(hrefs(owner), ["/overview", "/team-today", "/leads", "/admissions", "/partners", "/outreach", "/reports", "/employees", "/settings"]);
   assert.equal(menuParent("/teams"), "/employees");
   assert.equal(menuParent("/integrations"), "/settings");
   assert.equal(menuParent("/leads/123"), undefined);

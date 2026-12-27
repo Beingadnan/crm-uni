@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   "payments.manage": "Record fees and pay partner commission",
   "portal.partner": "Partner portal: only their own students",
   "settings.manage": "Change settings, stages and rules",
+  "outreach.send": "Make and send campaigns (email, WhatsApp, SMS, voice)",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** Everything an internal admin can have. The partner portal is only for partner logins. */
@@ -46,7 +47,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   team_leader: ["leads.view_team", "leads.edit", "leads.assign", "leads.delete", "reports.view"],
   counsellor: ["leads.view_own", "leads.edit"],
   admissions_officer: ["leads.view_all", "leads.edit"],
-  marketing_manager: ["leads.view_all", "leads.import", "leads.export", "reports.view", "campaigns.view", "partners.view"],
+  marketing_manager: ["leads.view_all", "leads.import", "leads.export", "reports.view", "campaigns.view", "partners.view", "outreach.send"],
   finance: ["leads.view_all", "reports.view", "partners.view", "payments.manage"],
   partner: ["portal.partner"],
 };
@@ -74,4 +75,5 @@ export function actorOf(m: TeamMember, perms?: readonly string[] | null): Actor 
 export const PERMISSION_ROLLOUTS: { id: string; perms: Permission[] }[] = [
   { id: "2026-12-partners", perms: ["partners.view", "partners.manage", "payments.manage"] },
   { id: "2026-12-teamlead-delete", perms: ["leads.delete"] },
+  { id: "2026-12-outreach", perms: ["outreach.send"] },
 ];
