@@ -160,8 +160,8 @@ export function AddLeadForm({
         <Field label="WhatsApp" hint="if different" htmlFor="w">
           <Input id="w" name="whatsapp" type="tel" inputMode="numeric" autoComplete="off" />
         </Field>
-        <Field label="Email" hint="optional" htmlFor="em">
-          <Input id="em" name="email" type="email" autoComplete="off" />
+        <Field label="Email" htmlFor="em">
+          <Input id="em" name="email" type="email" required maxLength={200} autoComplete="off" />
         </Field>
         <Field label="City" htmlFor="c">
           <Input id="c" name="city" />

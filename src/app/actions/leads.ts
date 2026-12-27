@@ -229,6 +229,8 @@ export async function addLeadAction(_: ActionState, f: FormData): Promise<Action
   let go: string | null = null;
   const res = await run(async () => {
     if (!can(me, "leads.edit")) throw new ActionError("Your role can't add leads");
+    // A student added by hand needs an email as well as a mobile number.
+    if (!z.email().safeParse(str(f, "email")).success) throw new ActionError("Enter the student's email address");
     const source = z.enum(sourceEnum.enumValues).safeParse(str(f, "source"));
     const owner = str(f, "owner");
     const canAssign = can(me, "leads.assign");
