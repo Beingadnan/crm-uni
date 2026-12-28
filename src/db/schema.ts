@@ -896,6 +896,8 @@ export const messageTemplates = pgTable(
     heroRef: text("hero_ref"),
     /** For WhatsApp: the template name as approved by Meta. For SMS: the DLT template ID. */
     providerRef: text("provider_ref"),
+    /** Picture sent with the message (email and WhatsApp only): blob path under outreach/. */
+    imagePath: text("image_path"),
     createdById: uuid("created_by_id").references(() => teamMembers.id, { onDelete: "set null" }),
     approvedById: uuid("approved_by_id").references(() => teamMembers.id, { onDelete: "set null" }),
     approvedAt: ts("approved_at"),
@@ -928,6 +930,7 @@ export const campaigns = pgTable(
     /** The template as it was when the campaign started, so later edits don't change what was sent. */
     subject: text("subject"),
     body: text("body").notNull(),
+    imagePath: text("image_path"),
     filters: jsonb("filters").$type<AudienceFilters>().notNull().default({}),
     status: campaignStatusEnum("status").notNull().default("draft"),
     /** Test mode records everything but sends nothing to students. */

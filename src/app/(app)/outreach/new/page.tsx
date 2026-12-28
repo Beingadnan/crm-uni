@@ -23,7 +23,7 @@ export default async function NewCampaign({ searchParams }: { searchParams: Prom
   const { me, db } = await requireMember();
   if (!canSendCampaigns(me)) redirect("/");
   const templates = await db
-    .select({ id: messageTemplates.id, channel: messageTemplates.channel, name: messageTemplates.name, subject: messageTemplates.subject, body: messageTemplates.body })
+    .select({ id: messageTemplates.id, channel: messageTemplates.channel, name: messageTemplates.name, subject: messageTemplates.subject, body: messageTemplates.body, imagePath: messageTemplates.imagePath })
     .from(messageTemplates)
     .where(eq(messageTemplates.status, "approved"))
     .orderBy(asc(messageTemplates.name));

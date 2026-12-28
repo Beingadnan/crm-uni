@@ -14,6 +14,8 @@ import { CHANNELS, LIMITS, SAMPLE_VARS, unknownVars, VARIABLES, varsWithoutFallb
 import { cn } from "@/lib/utils";
 import { ChannelIcon, StatusTag } from "./bits";
 import { MessagePreview } from "./Preview";
+import { ImagePicker } from "./ImagePicker";
+import { channelTakesImage, imageSrc } from "@/lib/outreachImage";
 
 export type TemplateValue = {
   id?: string;
@@ -22,6 +24,7 @@ export type TemplateValue = {
   subject: string | null;
   body: string;
   providerRef: string | null;
+  imagePath?: string | null;
   status: "draft" | "approved" | "archived";
   heroRef: string | null;
   approvedBy?: string | null;
@@ -37,13 +40,15 @@ export function TemplateEditor({ value, canApprove, canEdit }: { value: Template
   const [channel, setChannel] = useState<ChannelKey>(value.channel);
   const [subject, setSubject] = useState(value.subject ?? "");
   const [body, setBody] = useState(value.body);
+  const [image, setImage] = useState<string | null>(value.imagePath ?? null);
   const area = useRef<HTMLTextAreaElement>(null);
   const subj = useRef<HTMLInputElement>(null);
   const lastFocus = useRef<"body" | "subject">("body");
   const [s, act, pending] = useActionState(saveTemplateAction, null);
   useToastState(s);
   const isNew = !value.id;
-  const changed = subject !== (value.subject ?? "") || body !== value.body;
+  const takesImage = channelTakesImage(channel);
+  const changed = subject !== (value.subject ?? "") || body !== value.body || image !== (value.imagePath ?? null);
 
   function insert(key: string) {
     const token = `{{${key}}}`;
@@ -69,6 +74,7 @@ export function TemplateEditor({ value, canApprove, canEdit }: { value: Template
       <ActionForm action={act} state={s} resetOnOk={false} className="flex min-w-0 flex-col gap-5 rounded-2xl border bg-card p-5">
         {value.id ? <input type="hidden" name="id" value={value.id} /> : null}
         <input type="hidden" name="channel" value={channel} />
+        <input type="hidden" name="imagePath" value={takesImage ? (image ?? "") : ""} />
 
         {isNew ? (
           <fieldset className="flex flex-col gap-2">
@@ -169,6 +175,21 @@ export function TemplateEditor({ value, canApprove, canEdit }: { value: Template
           </p>
         </div>
 
+        {takesImage ? (
+          <ImagePicker
+            value={image}
+            onChange={setImage}
+            disabled={!canEdit}
+            hint={
+              channel === "whatsapp"
+                ? "Sent above the message. Meta approves the picture together with the template."
+                : "Shown above the message. Use a wide picture, about 1200 × 600, so it reads well on phones."
+            }
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">{CHANNELS[channel].label} can&apos;t carry pictures.</p>
+        )}
+
         {ref ? (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="t-ref">{ref.label}</Label>
@@ -210,7 +231,7 @@ export function TemplateEditor({ value, canApprove, canEdit }: { value: Template
         <div>
           <p className="mb-2 text-sm font-medium">Preview</p>
           <p className="mb-3 text-xs text-muted-foreground">Shown with a sample student: Riya, Online MBA, Amity University Online.</p>
-          <MessagePreview channel={channel} subject={subject} body={body} vars={SAMPLE_VARS} />
+          <MessagePreview channel={channel} subject={subject} body={body} vars={SAMPLE_VARS} image={takesImage ? imageSrc(image) : null} />
         </div>
         {value.id ? <ApprovalCard value={value} canApprove={canApprove} canEdit={canEdit} dirty={changed} /> : null}
       </aside>

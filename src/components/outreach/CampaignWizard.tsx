@@ -14,8 +14,9 @@ import { BIG_SEND, CHANNELS, SAMPLE_VARS, type ChannelKey } from "@/lib/outreach
 import { cn } from "@/lib/utils";
 import { ChannelIcon, TestModeNote } from "./bits";
 import { MessagePreview } from "./Preview";
+import { imageSrc } from "@/lib/outreachImage";
 
-export type WizardTemplate = { id: string; channel: ChannelKey; name: string; subject: string | null; body: string };
+export type WizardTemplate = { id: string; channel: ChannelKey; name: string; subject: string | null; body: string; imagePath: string | null };
 type Opt = { value: string; label: string };
 type Filters = { view: string; stage: string; source: string; owner: string; course: string; from: string; to: string };
 
@@ -170,7 +171,10 @@ export function CampaignWizard({
                     templateId === t.id && "border-primary ring-1 ring-primary",
                   )}
                 >
-                  <span className="block font-medium">{t.name}</span>
+                  <span className="block font-medium">
+                    {t.name}
+                    {t.imagePath ? <span className="ml-2 text-xs font-normal text-muted-foreground">with picture</span> : null}
+                  </span>
                   <span className="mt-0.5 line-clamp-2 block text-sm text-muted-foreground">{t.subject ? `${t.subject}: ` : ""}{t.body}</span>
                 </button>
               ))
@@ -186,7 +190,7 @@ export function CampaignWizard({
           </div>
           <div>
             {template ? (
-              <MessagePreview channel={template.channel} subject={template.subject} body={template.body} vars={SAMPLE_VARS} />
+              <MessagePreview channel={template.channel} subject={template.subject} body={template.body} vars={SAMPLE_VARS} image={imageSrc(template.imagePath)} />
             ) : (
               <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Pick a message to see it as a student would.</p>
             )}
@@ -304,7 +308,7 @@ export function CampaignWizard({
               <dd className="font-medium">{template.name}</dd>
               <dt className="text-muted-foreground">Goes to</dt>
               <dd className="font-medium tabular">
-                {preview.send.toLocaleString("en-IN")} students
+                {preview.send.toLocaleString("en-IN")} {preview.send === 1 ? "student" : "students"}
                 {preview.skip.length ? <span className="font-normal text-muted-foreground"> ({preview.skip.reduce((n, x) => n + x.n, 0)} left out)</span> : null}
               </dd>
               <dt className="text-muted-foreground">Cost</dt>
@@ -329,11 +333,11 @@ export function CampaignWizard({
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={pending || !name.trim()}>
                 {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                {when === "later" ? "Schedule campaign" : `Send to ${preview.send.toLocaleString("en-IN")} students`}
+                {when === "later" ? "Schedule campaign" : `Send to ${preview.send.toLocaleString("en-IN")} ${preview.send === 1 ? "student" : "students"}`}
               </Button>
             </div>
           </div>
-          <MessagePreview channel={template.channel} subject={template.subject} body={template.body} vars={SAMPLE_VARS} />
+          <MessagePreview channel={template.channel} subject={template.subject} body={template.body} vars={SAMPLE_VARS} image={imageSrc(template.imagePath)} />
         </ActionForm>
       ) : null}
 

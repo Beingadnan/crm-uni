@@ -37,7 +37,22 @@ function Phone({ children, title, dark }: { children: React.ReactNode; title: st
   );
 }
 
-export function MessagePreview({ channel, subject, body, vars, className }: { channel: ChannelKey; subject?: string | null; body: string; vars: Vars; className?: string }) {
+export function MessagePreview({
+  channel,
+  subject,
+  body,
+  vars,
+  image,
+  className,
+}: {
+  channel: ChannelKey;
+  subject?: string | null;
+  body: string;
+  vars: Vars;
+  /** Picture URL, shown for email and WhatsApp. */
+  image?: string | null;
+  className?: string;
+}) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const text = renderText(body, vars);
   const empty = !body.trim();
@@ -48,6 +63,10 @@ export function MessagePreview({ channel, subject, body, vars, className }: { ch
         <Phone title="Success Mentorix" dark>
           <div className="mx-auto w-fit rounded-md bg-[#1f2c34] px-2 py-0.5 text-[10px] text-white/70">Today</div>
           <div className="max-w-[88%] rounded-lg rounded-tl-none bg-[#202c33] px-2.5 py-1.5 text-[13px] leading-snug text-[#e9edef] shadow">
+            {image ? (
+              // eslint-disable-next-line @next/next/no-img-element -- preview of an uploaded picture, sizes vary
+              <img src={image} alt="Picture sent with the message" className="mb-1.5 max-h-48 w-full rounded-md object-cover" />
+            ) : null}
             <Text text={empty ? "Your message appears here." : text} className={empty ? "text-white/50" : undefined} />
             <p className="mt-0.5 text-right text-[10px] text-white/50">10:30 am</p>
           </div>
@@ -113,6 +132,10 @@ export function MessagePreview({ channel, subject, body, vars, className }: { ch
           <p className="text-sm font-semibold">{subj || <span className="font-normal text-muted-foreground">Subject line</span>}</p>
         </div>
         <div className="px-4 py-4 text-sm leading-relaxed">
+          {image ? (
+            // eslint-disable-next-line @next/next/no-img-element -- preview of an uploaded picture, sizes vary
+            <img src={image} alt="Picture sent with the email" className="mb-4 w-full rounded-lg" />
+          ) : null}
           <Text text={empty ? "Your message appears here." : text} className={empty ? "text-muted-foreground" : undefined} />
           <p className="mt-6 border-t pt-3 text-xs text-muted-foreground">
             {UNSUBSCRIBE_LINE} <span className="underline">Unsubscribe</span>

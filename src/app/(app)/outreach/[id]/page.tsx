@@ -11,6 +11,7 @@ import { campaignMessages, campaigns, leads, messageStatusEnum, statuses, teamMe
 import { AUDIENCE_VIEWS, campaignStats, canSendCampaigns } from "@/lib/outreach";
 import { CHANNELS, SAMPLE_VARS } from "@/lib/outreachText";
 import { requireMember } from "@/lib/server/session";
+import { imageSrc } from "@/lib/outreachImage";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Campaign" };
@@ -188,7 +189,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
         <aside className="flex min-w-0 flex-col gap-2">
           <h2 className="text-sm font-semibold">The message</h2>
           <p className="text-xs text-muted-foreground">As sent, shown with a sample student.</p>
-          <MessagePreview channel={c.channel} subject={c.subject} body={c.body} vars={SAMPLE_VARS} />
+          <MessagePreview channel={c.channel} subject={c.subject} body={c.body} vars={SAMPLE_VARS} image={imageSrc(c.imagePath)} />
         </aside>
       </div>
     </div>

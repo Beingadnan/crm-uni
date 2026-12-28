@@ -20,6 +20,7 @@ import {
   startCampaign,
 } from "@/lib/outreach";
 import { BIG_SEND, LIMITS, unknownVars } from "@/lib/outreachText";
+import { channelTakesImage, IMAGE_PATH } from "@/lib/outreachImage";
 import { can, type Actor } from "@/lib/permissions";
 import { requireMember } from "@/lib/server/session";
 import { getDb } from "@/db";
@@ -54,6 +55,9 @@ export async function saveTemplateAction(_: ActionState, f: FormData): Promise<A
     const subject = channel === "email" ? str(f, "subject").slice(0, LIMITS.subject) : null;
     const body = str(f, "body");
     const providerRef = str(f, "providerRef").slice(0, 120) || null;
+    const rawImage = str(f, "imagePath");
+    if (rawImage && !IMAGE_PATH.test(rawImage)) throw new ActionError("That picture couldn't be used. Upload it again.");
+    const imagePath = rawImage && channelTakesImage(channel) ? rawImage : null;
     if (!name) throw new ActionError("Give the template a name");
     if (channel === "email" && !subject) throw new ActionError("Write a subject line");
     if (!body) throw new ActionError("Write the message");
@@ -65,9 +69,9 @@ export async function saveTemplateAction(_: ActionState, f: FormData): Promise<A
       const [t] = await db.select().from(messageTemplates).where(eq(messageTemplates.id, id));
       if (!t) throw new ActionError("Template not found");
       if (t.channel !== channel) throw new ActionError("A template's channel can't change; make a new one");
-      const changed = t.name !== name || t.subject !== subject || t.body !== body || t.providerRef !== providerRef;
-      // Changing an approved message sends it back for approval.
-      const reapprove = t.status === "approved" && (t.subject !== subject || t.body !== body || t.providerRef !== providerRef);
+      const changed = t.name !== name || t.subject !== subject || t.body !== body || t.providerRef !== providerRef || t.imagePath !== imagePath;
+      // Changing an approved message (or its picture) sends it back for approval.
+      const reapprove = t.status === "approved" && (t.subject !== subject || t.body !== body || t.providerRef !== providerRef || t.imagePath !== imagePath);
       if (changed)
         await db
           .update(messageTemplates)
@@ -76,6 +80,7 @@ export async function saveTemplateAction(_: ActionState, f: FormData): Promise<A
             subject,
             body,
             providerRef,
+            imagePath,
             updatedAt: new Date(),
             ...(reapprove ? { status: "draft" as const, approvedById: null, approvedAt: null, heroRef: null } : {}),
           })
@@ -85,7 +90,7 @@ export async function saveTemplateAction(_: ActionState, f: FormData): Promise<A
       refresh();
       return reapprove ? "Saved. It needs approval again before it can be sent." : "Saved";
     }
-    const [t] = await db.insert(messageTemplates).values({ channel, name, subject, body, providerRef, createdById: me.id }).returning({ id: messageTemplates.id });
+    const [t] = await db.insert(messageTemplates).values({ channel, name, subject, body, providerRef, imagePath, createdById: me.id }).returning({ id: messageTemplates.id });
     savedId = t.id;
     await audit(db, me, "template.create", "message_template", t.id, { channel });
     refresh();
@@ -202,6 +207,7 @@ export async function createCampaignAction(_: ActionState, f: FormData): Promise
         templateId: t.id,
         subject: t.subject,
         body: t.body,
+        imagePath: t.imagePath,
         filters,
         status: scheduledAt ? "scheduled" : "draft",
         scheduledAt,

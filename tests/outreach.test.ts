@@ -167,3 +167,27 @@ test("scheduled campaigns start when due", async () => {
   const [d] = await db.select().from(campaigns).where(eq(campaigns.id, c.id));
   assert.equal(d.status, "done");
 });
+
+test("pictures: JPG and PNG only, safe paths only", async () => {
+  const { sniffImage, pathFromName, imageSrc, IMAGE_PATH } = await import("../src/lib/outreachImage.ts");
+  assert.equal(sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))?.ext, "jpg");
+  assert.equal(sniffImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))?.ext, "png");
+  assert.equal(sniffImage(new TextEncoder().encode("GIF89a")), null);
+  assert.equal(sniffImage(new TextEncoder().encode("<svg")), null);
+  assert.equal(pathFromName("abc-123.png"), "outreach/abc-123.png");
+  assert.equal(pathFromName("../leads/x.pdf"), null);
+  assert.equal(pathFromName("x.svg"), null);
+  assert.equal(IMAGE_PATH.test("leads/123/doc.jpg"), false);
+  assert.equal(imageSrc("outreach/a1.jpg"), "/media/outreach/a1.jpg");
+  assert.equal(imageSrc("leads/a1.jpg"), null);
+});
+
+test("the campaign's picture goes out with every message", async () => {
+  const me = await owner();
+  await lead({ name: "Riya", email: "riya@example.com" });
+  const c = await campaign(me, { imagePath: "outreach/banner-abc.png" });
+  await startCampaign(db, me, c.id, now);
+  const out: { imageUrl: string | null }[] = [];
+  await sendBatch(db, now, 200, () => ({ name: "spy", send: async (m) => (out.push(m), { ok: true, id: "x" }) }));
+  assert.match(out[0].imageUrl ?? "", /^https?:\/\/.+\/media\/outreach\/banner-abc\.png$/);
+});

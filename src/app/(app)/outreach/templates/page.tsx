@@ -9,6 +9,7 @@ import { messageTemplates } from "@/db/schema";
 import { canSendCampaigns } from "@/lib/outreach";
 import { CHANNELS, type ChannelKey } from "@/lib/outreachText";
 import { requireMember } from "@/lib/server/session";
+import { imageSrc } from "@/lib/outreachImage";
 
 export const metadata = { title: "Templates" };
 export const dynamic = "force-dynamic";
@@ -45,6 +46,10 @@ export default async function TemplatesPage() {
                     <span className="font-medium">{t.name}</span>
                     <StatusTag status={t.status} />
                   </div>
+                  {t.imagePath ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- uploaded picture, sizes vary
+                    <img src={imageSrc(t.imagePath) ?? ""} alt="" className="h-24 w-full rounded-lg object-cover" loading="lazy" />
+                  ) : null}
                   {t.subject ? <p className="truncate text-sm font-medium text-muted-foreground">{t.subject}</p> : null}
                   <p className="line-clamp-3 text-sm whitespace-pre-line text-muted-foreground">{t.body}</p>
                   <p className="mt-auto text-xs text-muted-foreground">

@@ -17,6 +17,7 @@ import { ActionError } from "./leadActions.ts";
 import { actorOf, can, type Actor } from "./permissions.ts";
 import { normalizeEmail, normalizePhone } from "./phone.ts";
 import { inQuietHours, renderText, UNSUBSCRIBE_LINE, type Vars } from "./outreachText.ts";
+import { imageSrc } from "./outreachImage.ts";
 
 /** Owners and admins approve templates; they and anyone given "outreach.send" make campaigns. */
 export const canApproveTemplates = (a: Actor) => a.role === "super_admin" || a.role === "admin";
@@ -140,7 +141,7 @@ export async function startCampaign(db: DB, me: Actor, campaignId: string, now =
   });
 }
 
-export type Outgoing = { channel: Channel; to: string; subject: string | null; body: string; unsubscribeUrl: string | null };
+export type Outgoing = { channel: Channel; to: string; subject: string | null; body: string; imageUrl: string | null; unsubscribeUrl: string | null };
 export type SendResult = { ok: true; id: string } | { ok: false; error: string; retry: boolean };
 export type Provider = { name: string; send(m: Outgoing): Promise<SendResult> };
 
@@ -199,6 +200,8 @@ export async function sendBatch(db: DB, now = new Date(), limit = 200, provider?
       if (inQuietHours(c.channel, now)) continue;
       const p = provider?.(c) ?? (c.testMode ? TEST_PROVIDER : providerFor(c.channel));
       if (!p) continue;
+      const img = imageSrc(c.imagePath);
+      const imageUrl = img ? `${appUrl()}${img}` : null;
       const queue = await tx
         .select({ m: campaignMessages, l: leads, counsellor: teamMembers.name })
         .from(campaignMessages)
@@ -216,7 +219,7 @@ export async function sendBatch(db: DB, now = new Date(), limit = 200, provider?
         const unsubscribeUrl = c.channel === "email" ? `${appUrl()}/unsubscribe/${m.id}` : null;
         let body = renderText(c.body, vars);
         if (unsubscribeUrl) body = `${body}\n\n—\n${UNSUBSCRIBE_LINE} ${unsubscribeUrl}`;
-        const r = await p.send({ channel: c.channel, to: m.address, subject: c.subject ? renderText(c.subject, vars) : null, body, unsubscribeUrl });
+        const r = await p.send({ channel: c.channel, to: m.address, subject: c.subject ? renderText(c.subject, vars) : null, body, imageUrl, unsubscribeUrl });
         if (r.ok) {
           sent++;
           await tx.update(campaignMessages).set({ status: "sent", providerId: r.id, sentAt: now, attempts: m.attempts + 1, reason: null }).where(eq(campaignMessages.id, m.id));

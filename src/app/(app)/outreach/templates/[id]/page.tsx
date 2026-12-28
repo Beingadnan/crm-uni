@@ -39,6 +39,7 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
           subject: t.subject,
           body: t.body,
           providerRef: t.providerRef,
+          imagePath: t.imagePath,
           status: t.status,
           heroRef: t.heroRef,
           approvedBy: approver,
